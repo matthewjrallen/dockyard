@@ -131,6 +131,8 @@ extension Notification.Name {
                 Button("Check for Updates…") { Updates.shared.check() }.disabled(!Updates.shared.canCheck)
             }
             CommandGroup(replacing: .newItem) {
+                Button("New Project…") { model.sheet = .newProject }
+                    .keyboardShortcut("n").disabled(!model.dependencies.ready || model.coordinator.active)
                 Button("Open DDEV Project…") { Task { await model.openFolder() } }
                     .keyboardShortcut("o")
                     .disabled(!model.dependencies.ready)

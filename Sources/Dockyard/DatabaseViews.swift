@@ -311,6 +311,7 @@ enum ReplacePreset: String, CaseIterable, Identifiable {
 struct ReplaceSheet: View {
     let model: WorkspaceModel
     let project: Project
+    var migrationSource: String?
     @Environment(\.dismiss) private var dismiss
     @AppStorage("excludeGUID") private var guid = true
     @AppStorage("replaceMode") private var defaultMode = ReplaceMode.export
@@ -388,6 +389,12 @@ struct ReplaceSheet: View {
             projectPreferences = PreferenceStore.project(project.id)
             request.excludeGUID = guid
             request.search = project.primaryURL?.absoluteString ?? ""
+            if let migrationSource {
+                mode = .local
+                request.search = migrationSource
+                request.replacement = project.primaryURL?.absoluteString ?? ""
+                request.excludeGUID = true
+            }
         }
         .onChange(of: preset) { _, _ in fillPreset() }
         .onChange(of: request) { _, _ in preview = nil }

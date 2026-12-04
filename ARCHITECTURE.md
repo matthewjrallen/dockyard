@@ -14,6 +14,12 @@ libghostty owns each genuine PTY and native AppKit surface. Hidden sessions stay
 
 Settings, favourites and URL presets are stored with UserDefaults. AppKit tracks the window frame. The local activity log in Application Support records bounded redacted summaries. SQL transfers and replacement inputs are excluded from persisted command output.
 
+## Project creation
+
+The wizard builds a validated plan and reads type and flag capabilities from the installed DDEV CLI. ZIP and Git projects prepare their files in a private sibling staging folder, then publish the project directory atomically. ZIP members are streamed separately to destinations checked by Dockyard. Explicit adoption is required before using an existing DDEV configuration. The project name and root remain leased throughout configuration, installation and import.
+
+WordPress installation supplies the administrator password through anonymous input to WP-CLI. The password is excluded from command arguments, live output and reusable presets. Database migration reuses the existing backup, import, preview and search-and-replace flows.
+
 ## References
 
 - [DDEV command reference](https://docs.ddev.com/en/stable/users/usage/commands/)

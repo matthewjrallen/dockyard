@@ -88,6 +88,8 @@ struct WorkspaceView: View {
         .background(WindowTracking(isVisible: $windowVisible))
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                Button { model.sheet = .newProject } label: { Label("New Project", systemImage: "plus") }
+                    .disabled(!model.dependencies.ready || model.coordinator.active)
                 Button {
                     Task { await model.openFolder() }
                 } label: { Label("Open DDEV Project", systemImage: "folder.badge.plus") }
@@ -136,6 +138,8 @@ struct WorkspaceView: View {
             case .export(let project): ExportSheet(model: model, project: project)
             case .importDump(let project, let file): ImportSheet(model: model, project: project, initialFile: file)
             case .backupAll: BatchBackupSheet(model: model)
+            case .newProject: ProjectWizard(model: model)
+            case .migration(let project, let source): ReplaceSheet(model: model, project: project, migrationSource: source)
             case .replace(let project): ReplaceSheet(model: model, project: project)
             }
         }
@@ -190,14 +194,20 @@ struct WorkspaceView: View {
                     row(.resources)
                     row(.activity)
                 }
-                if !model.projects.isEmpty {
-                    Section("Projects") {
+                Section {
                         ForEach(model.projects.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { project in
                             if showStopped || project.status != .stopped {
                                 Label(project.name, systemImage: "shippingbox").tag(WorkspacePage.project(project.id))
                                     .contextMenu { ProjectActions(model: model, project: project) }
                             }
                         }
+                } header: {
+                    HStack {
+                        Text("Projects")
+                        Spacer()
+                        Button { model.sheet = .newProject } label: { Image(systemName: "plus") }
+                            .buttonStyle(.borderless).help("New Project")
+                            .disabled(!model.dependencies.ready || model.coordinator.active)
                     }
                 }
             }.listStyle(.sidebar)
@@ -267,7 +277,16 @@ struct WorkspaceView: View {
                     MetricCard(label: "Favourites", value: model.favourites.count.formatted(), icon: "star", color: .orange)
                 }
                 listControls
-                if filtered.isEmpty {
+                if model.projects.isEmpty {
+                    ContentUnavailableView {
+                        Label("No DDEV projects", systemImage: "shippingbox")
+                    } description: {
+                        Text("Create a project or open a folder with an existing DDEV configuration.")
+                    } actions: {
+                        Button("New Project…") { model.sheet = .newProject }.buttonStyle(.borderedProminent)
+                        Button("Open Existing…") { Task { await model.openFolder() } }
+                    }.frame(maxHeight: .infinity)
+                } else if filtered.isEmpty {
                     ContentUnavailableView(model.search.isEmpty ? "No projects here" : "No matching projects",
                                            systemImage: model.search.isEmpty ? "shippingbox" : "magnifyingglass",
                                            description: Text(model.projects.isEmpty ? "Open a folder containing an existing .ddev/config.yaml." : "Try another search or workspace filter."))

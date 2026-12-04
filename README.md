@@ -11,6 +11,12 @@ Dockyard is a native SwiftUI workspace for existing DDEV projects on macOS 15 an
 2. Open the Dockyard DMG and drag Dockyard to Applications. For a source build, follow [BUILD.md](BUILD.md).
 3. Open Dockyard. Use **File → Open DDEV Project** to open an existing configured folder or **Settings → Integrations** to choose executable paths.
 
+## Create a DDEV project
+
+Use **File → New Project** or Command + N. Choose a project type and website source, check the environment, and review the changes before creating the project. Existing folders with DDEV configuration can be opened with their original settings. Configure reusable presets and defaults in **Settings → Project Creation**.
+
+The wizard can install a new WordPress site, reuse existing website files, or import a trusted SQL backup. For WordPress imports, use **Preview WordPress URL Migration** after creation to inspect a serialisation-aware WP-CLI dry run. Keep administrator credentials before closing the wizard if you need them later.
+
 ## Workspace
 
 - Search, sort, filter and favourite projects. Double-click a project to open details.

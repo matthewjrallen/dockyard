@@ -45,3 +45,7 @@ The original image was produced with the built-in ImageGen tool and is saved as 
 - The unit and release-validation suites ran. DDEV 1.25.6 produced actual version, list, and describe JSON in a disposable registry using a local Docker protocol fixture. The live Docker and WordPress round trip requires a disposable engine.
 - `Tests/Integration/terminal-smoke.sh` verified the bundled Ghostty PTY on Apple Silicon, including input, nonzero terminal dimensions and a path with spaces.
 - `Tests/Integration/sparkle-appcast.sh` used an ephemeral key and app copy to generate and verify a signed archive and reject a corrupted copy. Public feed and update installation testing still require the isolated staging setup in [RELEASING.md](RELEASING.md).
+
+## New Project Wizard checks
+
+Run `./Tests/Integration/wizard.sh --disposable-engine` with an empty local Docker engine. The test uses a separate DDEV registry and uniquely named projects to check PHP, static sites, existing files, and WordPress under the project root and a public docroot. The temporary projects are removed after testing. The standard unit suite also exercises ZIP validation, path containment, version and capability checks, Git argument validation and preset storage.

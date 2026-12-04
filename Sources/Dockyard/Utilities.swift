@@ -217,12 +217,13 @@ struct SettingsView: View {
         TabView {
             general.tabItem { Label("General", systemImage: "gearshape") }
             integrations.tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
+            CreationSettings().tabItem { Label("Project Creation", systemImage: "folder.badge.plus") }
             database.tabItem { Label("Database", systemImage: "cylinder") }
             TerminalSettings().tabItem { Label("Terminal", systemImage: "terminal") }
             resources.tabItem { Label("Resources", systemImage: "gauge.with.dots.needle.50percent") }
             updateSettings.tabItem { Label("Updates", systemImage: "arrow.down.circle") }
             about.tabItem { Label("About", systemImage: "info.circle") }
-        }.frame(width: 660, height: 470).tint(.harbour)
+        }.frame(width: 780, height: 510).tint(.harbour)
     }
 
     private var general: some View {

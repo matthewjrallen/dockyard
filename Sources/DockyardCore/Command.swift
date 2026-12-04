@@ -20,6 +20,8 @@ public struct Command: Sendable {
     public var timeout: TimeInterval?
     public var outputFile: URL?
     public var sensitive: Bool
+    public var input: Data?
+    public var onOutput: (@Sendable (String) -> Void)?
 
     public init(_ executable: URL, _ arguments: [String], directory: URL? = nil,
                 environment: [String: String] = CommandEnvironment.standard(), timeout: TimeInterval? = 30,
@@ -132,9 +134,10 @@ private final class OutputCapture: @unchecked Sendable {
     private var bytes = Data()
     private var truncated = false
 
-    func read(_ handle: FileHandle, limit: Int) {
+    func read(_ handle: FileHandle, limit: Int, observer: (@Sendable (String) -> Void)?) {
         defer { try? handle.close() }
         while let part = try? handle.read(upToCount: 64 * 1024), !part.isEmpty {
+            if let observer { observer(Redactor.clean(String(decoding: part, as: UTF8.self))) }
             lock.withLock {
                 let remaining = limit - bytes.count
                 bytes.append(part.prefix(remaining))
@@ -170,7 +173,22 @@ public struct ProcessRunner: CommandRunning {
         process.arguments = command.arguments
         process.currentDirectoryURL = command.directory
         process.environment = command.environment
-        process.standardInput = FileHandle.nullDevice
+        let inputHandle = try command.input.map { data -> FileHandle in
+            var template = Array(FileManager.default.temporaryDirectory.appending(path: "dockyard-input-XXXXXX").path.utf8CString)
+            let descriptor = mkstemp(&template)
+            guard descriptor >= 0 else { throw DockyardError("Could not prepare secure command input.") }
+            guard unlink(template) == 0 else {
+                close(descriptor)
+                throw DockyardError("Could not secure command input.")
+            }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            try handle.write(contentsOf: data)
+            try handle.seek(toOffset: 0)
+            return handle
+        }
+        defer { try? inputHandle?.close() }
+        process.standardInput = inputHandle ?? FileHandle.nullDevice
+        let observer = command.sensitive ? nil : command.onOutput
         let out = Pipe()
         let err = Pipe()
         let outputHandle = try command.outputFile.map { try FileHandle(forWritingTo: $0) }
@@ -188,9 +206,9 @@ public struct ProcessRunner: CommandRunning {
         let stdout = OutputCapture()
         let stderr = OutputCapture()
         if outputHandle == nil {
-            DispatchQueue.global().async(group: group) { stdout.read(out.fileHandleForReading, limit: captureLimit) }
+            DispatchQueue.global().async(group: group) { stdout.read(out.fileHandleForReading, limit: captureLimit, observer: observer) }
         }
-        DispatchQueue.global().async(group: group) { stderr.read(err.fileHandleForReading, limit: captureLimit) }
+        DispatchQueue.global().async(group: group) { stderr.read(err.fileHandleForReading, limit: captureLimit, observer: observer) }
         process.waitUntilExit()
         deadline.cancel()
         // Descendants launched by a provider can outlive its CLI. Bound the post-exit drain.

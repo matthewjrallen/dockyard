@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=${DOCKYARD_VERSION:-1.0.0}
-build=${DOCKYARD_BUILD:-1}
+version=${DOCKYARD_VERSION:-$(awk '$1 == "MARKETING_VERSION" {print $3}' Config/Release.xcconfig)}
+build=${DOCKYARD_BUILD:-$(awk '$1 == "CURRENT_PROJECT_VERSION" {print $3}' Config/Release.xcconfig)}
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$build" =~ ^[1-9][0-9]{0,14}$ ]] ||
     { echo "Invalid marketing version or build number." >&2; exit 1; }
 case "${1:-universal}" in

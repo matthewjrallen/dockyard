@@ -18,18 +18,20 @@ fi
 [[ "$endpoint" == unix:///* ]] || { echo "A local Unix-socket Docker engine is required." >&2; exit 2; }
 unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
 export DOCKER_HOST="$endpoint"
+export DDEV_NO_INSTRUMENTATION=true
 docker info --format '{{.ServerVersion}}'
-stage=$(mktemp -d "${TMPDIR:-/tmp}/dockyard-integration.XXXXXX")
+stage=$(mktemp -d "/private/tmp/dockyard-integration.XXXXXX")
 export DDEV_XDG_CONFIG_HOME="$stage/ddev-config"
 mkdir -p "$DDEV_XDG_CONFIG_HOME"
 trap 'rm -rf "$stage"' EXIT
 # Start only with an empty isolated registry and an engine with no DDEV project containers.
-[[ -z "$(docker ps -aq --filter label=com.ddev.site-name)" ]] || { echo "The Docker engine already contains DDEV project containers." >&2; exit 2; }
+projects=$(docker ps -a --filter label=com.ddev.site-name --format '{{.Names}}|{{.Label "com.ddev.site-name"}}' | sed -e '/^ddev-router|$/d' -e '/^ddev-ssh-agent|$/d')
+[[ -z "$projects" ]] || { echo "The Docker engine already contains DDEV project containers." >&2; exit 2; }
 ddev list -j | python3 -c 'import json, sys; raw = [json.loads(line)["raw"] for line in sys.stdin if line.startswith("{") and "raw" in json.loads(line)]; sys.exit(0 if raw == [[]] else "Use a disposable configuration with no registered DDEV projects.")'
 tag=$(uuidgen | tr '[:upper:]' '[:lower:]' | cut -c1-8)
 source="$stage/source site"
 target="$stage/target site"
-mkdir -p "$source/site public" "$target/site public"
+mkdir -p "$source/public" "$target/public"
 cleanup() {
     local directory
     for directory in "$source" "$target"; do
@@ -45,19 +47,19 @@ for pair in "source:$source" "target:$target"; do
     path=${pair#*:}
     (
         cd "$path"
-        ddev config --project-name="dockyard-$mode-$tag" --project-type=wordpress --docroot="site public" --database=mariadb:10.11
-        ddev start
+        ddev config --project-name="dockyard-$mode-$tag" --project-type=wordpress --docroot="public" --database=mariadb:10.11 --performance-mode=none
+        if ! ddev start --skip-confirmation; then ddev logs -s web || true; exit 1; fi
         ddev wp core download
         ddev wp config create --force --dbhost=db --dbname=db --dbuser=db --dbpass=db --dbprefix=yard_ --skip-check
     )
 done
 old='https://fixture.invalid'
 new='https://production-example.invalid'
-cp "$repo/Tests/Integration/fixture.php" "$source/site public/dockyard-fixture.php"
+cp "$repo/Tests/Integration/fixture.php" "$source/public/dockyard-fixture.php"
 (
     cd "$source"
     ddev wp core install --url="$old" --title="Dockyard integration" --admin_user=dockyard --admin_password="fixture-$tag" --admin_email=dockyard@example.invalid --skip-email
-    ddev wp eval-file dockyard-fixture.php "$old"
+    ddev wp eval-file public/dockyard-fixture.php "$old"
 )
 export DOCKYARD_INTEGRATION_SOURCE="$source" DOCKYARD_INTEGRATION_TARGET="$target" DOCKYARD_INTEGRATION_OUTPUT="$stage/transformed.sql.gz"
 export DOCKYARD_INTEGRATION_OLD="$old" DOCKYARD_INTEGRATION_NEW="$new"

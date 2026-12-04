@@ -53,12 +53,14 @@ struct Notice: Identifiable {
 }
 
 enum WorkflowSheet: Identifiable {
-    case export(Project), importDump(Project, URL?), backupAll, replace(Project)
+    case export(Project), importDump(Project, URL?), backupAll, replace(Project), newProject, migration(Project, String)
     var id: String {
         switch self {
         case .export(let project): "export" + project.id
         case .importDump(let project, _): "import" + project.id
         case .backupAll: "backupAll"
+        case .newProject: "newProject"
+        case .migration(let project, _): "migration" + project.id
         case .replace(let project): "replace" + project.id
         }
     }
@@ -192,6 +194,14 @@ enum WorkflowSheet: Identifiable {
         } catch {
             if projects.isEmpty || report { show(error) }
         }
+    }
+
+    func acceptCreated(_ project: Project) {
+        enriched[project.id] = project
+        projects.removeAll { $0.id == project.id }
+        projects.append(project)
+        if PreferenceStore.project(project.id).favourite { favourites.insert(project.id) }
+        selection = .project(project.id)
     }
 
     func openFolder() async {

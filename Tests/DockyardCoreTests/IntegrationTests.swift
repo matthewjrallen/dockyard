@@ -13,7 +13,7 @@ func disposableWordPressExport() async throws {
     let base = source.deletingLastPathComponent()
     try #require(base.lastPathComponent.hasPrefix("dockyard-integration."))
     try #require(base == target.deletingLastPathComponent())
-    try #require(base == output.deletingLastPathComponent())
+    try #require(base.path == output.deletingLastPathComponent().resolvingSymlinksInPath().path)
     let runner = ProcessRunner()
     let docker = Docker(executable: try #require(Executables.find("docker")), runner: runner)
     let cli = DDEV(executable: try #require(Executables.find("ddev")), docker: docker, runner: runner)

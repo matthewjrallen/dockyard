@@ -56,3 +56,7 @@ The Publish Dockyard workflow uses the production environment. Configure environ
 Use a separate appcast, separate key, and an isolated macOS account or staging bundle identifier. Install the lower build in a disposable location and use a higher signed build for updates. Verify manual and scheduled checks, no update, availability, release notes, download, verification, install and relaunch. Repeat with a missing archive, a corrupt archive, a bad signature, an unavailable appcast and a network failure.
 
 Run a long operation against a disposable project and request installation while the operation is active. Check that installation waits, application settings survive, and running DDEV containers stay up. Repeat with an active terminal session and check confirmation before termination. Test the DMG on both architectures.
+
+## Manual prereleases
+
+Prepare the marketing and build version with the existing release script. Upload the DMG, ZIP and checksums as a GitHub prerelease with a distinct preview tag, such as v1.1.0-preview.1. Keep prerelease assets out of the stable appcast. The 1.0.0 preview build shipped without a feed URL or EdDSA public key and requires manual installation of its next version. Automatic updates from later installations depend on the feed and matching signing key configured in those builds.
