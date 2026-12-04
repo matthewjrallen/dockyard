@@ -1,0 +1,32 @@
+name: Build Dockyard
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build universal application with Xcode
+        run: xcodebuild -project Dockyard.xcodeproj -scheme Dockyard -configuration Release -derivedDataPath DerivedData build
+      - name: Run unit tests
+        run: scripts/test.sh
+      - name: Test release validation
+        run: scripts/test-release.sh
+      - name: Build and package Dockyard
+        run: |
+          scripts/build.sh universal
+          scripts/package.sh
+          archs=" $(lipo -archs .build/dockyard/Dockyard.app/Contents/MacOS/Dockyard) "
+          [[ "$archs" == *" arm64 "* && "$archs" == *" x86_64 "* ]]
+          (cd dist && shasum -a 256 -c Dockyard-1.0.0-checksums.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dockyard-local-build
+          path: dist/

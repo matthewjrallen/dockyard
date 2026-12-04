@@ -1,0 +1,76 @@
+name: Publish Dockyard
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable semantic version
+        required: true
+        type: string
+      build:
+        description: Monotonically increasing build number
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dockyard-stable-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    environment: production
+    env:
+      GH_TOKEN: ${{ secrets.DOCKYARD_RELEASE_TOKEN }}
+      DOCKYARD_GITHUB_REPO: ${{ github.repository }}
+      DOCKYARD_FEED_URL: ${{ vars.DOCKYARD_FEED_URL }}
+      DOCKYARD_PUBLIC_KEY: ${{ vars.DOCKYARD_PUBLIC_KEY }}
+      DOCKYARD_SPARKLE_PRIVATE_KEY: ${{ secrets.DOCKYARD_SPARKLE_PRIVATE_KEY }}
+      DOCKYARD_SIGN_IDENTITY: ${{ vars.DOCKYARD_SIGN_IDENTITY }}
+      DOCKYARD_VERSION_INPUT: ${{ inputs.version }}
+      DOCKYARD_BUILD_INPUT: ${{ inputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure Developer ID and notarisation
+        env:
+          DOCKYARD_DEVELOPER_P12: ${{ secrets.DOCKYARD_DEVELOPER_P12 }}
+          DOCKYARD_P12_PASSWORD: ${{ secrets.DOCKYARD_P12_PASSWORD }}
+          DOCKYARD_NOTARY_KEY_P8: ${{ secrets.DOCKYARD_NOTARY_KEY_P8 }}
+          DOCKYARD_NOTARY_KEY_ID: ${{ secrets.DOCKYARD_NOTARY_KEY_ID }}
+          DOCKYARD_NOTARY_ISSUER: ${{ secrets.DOCKYARD_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DOCKYARD_SIGN_IDENTITY" ]]; then exit 0; fi
+          umask 077
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          printf '%s' "$DOCKYARD_DEVELOPER_P12" | base64 --decode > "$stage/developer.p12"
+          keychain="$RUNNER_TEMP/dockyard-ci.keychain-db"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security import "$stage/developer.p12" -k "$keychain" -P "$DOCKYARD_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          if [[ -n "$DOCKYARD_NOTARY_KEY_P8" ]]; then
+            printf '%s' "$DOCKYARD_NOTARY_KEY_P8" | base64 --decode > "$stage/notary.p8"
+            xcrun notarytool store-credentials dockyard-ci --keychain "$keychain" --key "$stage/notary.p8" --key-id "$DOCKYARD_NOTARY_KEY_ID" --issuer "$DOCKYARD_NOTARY_ISSUER"
+            security default-keychain -d user -s "$keychain"
+            echo "DOCKYARD_NOTARY_PROFILE=dockyard-ci" >> "$GITHUB_ENV"
+          fi
+      - name: Build, sign, and publish
+        run: |
+          test -n "$GH_TOKEN"
+          test -n "$DOCKYARD_SPARKLE_PRIVATE_KEY"
+          scripts/release.sh "$DOCKYARD_VERSION_INPUT" --build "$DOCKYARD_BUILD_INPUT" --publish
+      - name: Clean up release keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/dockyard-ci.keychain-db"
+          if [[ -e "$keychain" ]]; then security delete-keychain "$keychain"; fi

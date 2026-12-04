@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+.deps/
+dist/
+DerivedData/
+.swiftpm/
+xcuserdata/
+Config/Release.local.env
+*.p12
+*.p8
+*.key

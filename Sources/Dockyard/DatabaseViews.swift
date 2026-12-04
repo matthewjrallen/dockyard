@@ -1,0 +1,482 @@
+import DockyardCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct WorkflowLayout<Content: View, Actions: View>: View {
+    let title: String
+    let project: String
+    @ViewBuilder let content: Content
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.title2.weight(.semibold))
+                Text(project).font(.callout).foregroundStyle(.secondary)
+            }.padding(20)
+            Divider()
+            content
+            Divider()
+            HStack(spacing: 9) { Spacer(); actions }.padding(16)
+        }.frame(minWidth: 490).tint(.harbour)
+    }
+}
+
+struct ExportSheet: View {
+    let model: WorkspaceModel
+    let project: Project
+    @Environment(\.dismiss) private var dismiss
+    @State private var database = "db"
+    @State private var filename = ""
+    @State private var format = PreferenceStore.format
+    @State private var directory: URL?
+
+    var body: some View {
+        WorkflowLayout(title: "Export database", project: project.name) {
+            Form {
+                TextField("Database", text: $database)
+                Picker("Format", selection: $format) { ForEach(SQLFormat.allCases) { Text($0.title).tag($0) } }
+                TextField("Save as", text: $filename)
+                LabeledContent("Destination") {
+                    Text((directory ?? PreferenceStore.directory(for: project)).path).lineLimit(1).truncationMode(.middle)
+                }
+                Button("Choose Destination…") {
+                    Task {
+                        if let url = await Desktop.destination(filename, format: format, location: directory ?? PreferenceStore.directory(for: project)) {
+                            filename = url.lastPathComponent
+                            directory = url.deletingLastPathComponent()
+                        }
+                    }
+                }
+            }.formStyle(.grouped).frame(height: 230)
+        } actions: {
+            Button("Cancel", role: .cancel) { dismiss() }
+            Button("Export") { submit() }.keyboardShortcut(.defaultAction)
+                .disabled(filename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || database.isEmpty || model.busy[project.id] != nil)
+        }
+        .onAppear { filename = PreferenceStore.filename(project, database: database, format: format) }
+        .onChange(of: format) { old, new in
+            let suffix = "." + old.rawValue
+            if filename.hasSuffix(suffix) { filename = String(filename.dropLast(suffix.count)) + "." + new.rawValue }
+        }
+    }
+
+    private func submit() {
+        guard let cli = model.cli else { return }
+        var file = filename.trimmingCharacters(in: .whitespacesAndNewlines)
+        if SQLFormat.detect(URL(fileURLWithPath: file)) != format { file += "." + format.rawValue }
+        do { try BackupFiles.validateName(file); try Database.validateName(database) }
+        catch { dismiss(); model.show(error); return }
+        let output = (directory ?? PreferenceStore.directory(for: project)).appending(path: file)
+        dismiss()
+        Task {
+            await model.withOperation([project], name: "Exporting database") {
+                let size = try await model.record(project, name: "Export database", command: "ddev export-db") {
+                    try await Database(ddev: cli).export(project, database: database, destination: output)
+                }
+                model.outputNotice(output, size: size)
+            }
+        }
+    }
+}
+
+struct ImportSheet: View {
+    let model: WorkspaceModel
+    let project: Project
+    let initialFile: URL?
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("backupBeforeImport") private var backupDefault = true
+    @State private var source: URL?
+    @State private var database = "db"
+    @State private var backup = true
+    @State private var start = false
+    @State private var confirm = false
+
+    var body: some View {
+        WorkflowLayout(title: "Import database", project: project.name) {
+            Form {
+                LabeledContent("SQL file") {
+                    Text(source?.lastPathComponent ?? "Select a SQL file").foregroundStyle(.secondary)
+                    Button("Choose…") { pick() }
+                }
+                TextField("Target database", text: $database)
+                Toggle("Create a backup before importing", isOn: $backup)
+                if project.status == .stopped { Toggle("Start this project before importing", isOn: $start) }
+                Label("Importing replaces the existing database. Use a trusted .sql or .sql.gz file.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange).font(.callout)
+            }.formStyle(.grouped).frame(height: 235)
+        } actions: {
+            Button("Cancel", role: .cancel) { dismiss() }
+            Button("Review Import…") { confirm = true }.keyboardShortcut(.defaultAction)
+                .disabled(source == nil || database.isEmpty || (project.status != .running && !start) || model.busy[project.id] != nil)
+        }
+        .onAppear { source = initialFile; backup = backupDefault }
+        .alert("Replace \(project.name)’s \(database) database?", isPresented: $confirm) {
+            Button("Replace Database", role: .destructive) { submit() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text([source?.lastPathComponent ?? "", backup ? "Dockyard will create a backup first." : "A pre-import backup is disabled.", start ? "Dockyard will start this project." : ""].filter { !$0.isEmpty }.joined(separator: "\n"))
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first, url.isFileURL, SQLFormat.detect(url) != nil else { return false }
+            source = url
+            return true
+        }
+    }
+
+    private func pick() {
+        Task { if let url = await Desktop.chooseFile(at: PreferenceStore.directory(for: project), sql: true) { source = url } }
+    }
+
+    private func submit() {
+        guard let source, let cli = model.cli else { return }
+        let safety = backup ? PreferenceStore.safetyBackup(project, database: database) : nil
+        dismiss()
+        Task {
+            await model.withOperation([project], name: "Importing database") {
+                try await model.record(project, name: "Import database", command: "ddev import-db") {
+                    try await Database(ddev: cli).importDump(source, project: project, database: database, permitStart: start, backup: safety)
+                }
+                _ = try? await model.details(project)
+                model.notice = Notice(title: "Database import complete", detail: "Imported into \(project.name) / \(database).")
+            }
+        }
+    }
+}
+
+struct BackupsPanel: View {
+    let model: WorkspaceModel
+    let project: Project
+    @State private var backups: [Backup] = []
+    @State private var directory: URL?
+    @State private var error: String?
+    @State private var rename: Backup?
+    @State private var newName = ""
+    @State private var removal: Backup?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Database backups").font(.title3.weight(.semibold))
+                    Text((directory ?? PreferenceStore.directory(for: project)).path)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                Menu {
+                    Button("Choose Backup Folder…") { configure() }
+                    Button("Use Default Backup Folder") { setDirectory(nil) }
+                    Button("Refresh Backups") { Task { await load() } }
+                } label: { Image(systemName: "folder").accessibilityLabel("Backup Folder") }.fixedSize()
+                Button("Import…") { model.sheet = .importDump(project, nil) }.disabled(model.busy[project.id] != nil)
+                Button("New Backup…") { model.sheet = .export(project) }.buttonStyle(.borderedProminent)
+                    .disabled(project.status != .running || model.busy[project.id] != nil)
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+            if backups.isEmpty {
+                ContentUnavailableView("No backups", systemImage: "externaldrive", description: Text("Create a backup or drop a SQL file here to import it."))
+            } else {
+                Table(backups) {
+                    TableColumn("Filename") { backup in
+                        Menu(backup.url.lastPathComponent) {
+                            Button("Import…") { model.sheet = .importDump(project, backup.url) }.disabled(model.busy[project.id] != nil)
+                            Button("Reveal in Finder") { Desktop.reveal(backup.url) }
+                            Button("Copy File Path") { Desktop.copy(backup.url.path) }
+                            Button("Rename…") { newName = backup.url.lastPathComponent; rename = backup }
+                            Button("Move to Trash…", role: .destructive) { removal = backup }
+                        }.menuStyle(.borderlessButton)
+                    }.width(min: 170, ideal: 290)
+                    TableColumn("Created") { item in
+                        if let date = item.created { Text(date.formatted(date: .abbreviated, time: .shortened)) }
+                    }.width(min: 95, ideal: 150)
+                    TableColumn("Size") { Text(ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file)) }.width(min: 65, ideal: 80)
+                    TableColumn("Format") { Text($0.format == .gzip ? "Gzip" : "SQL") }.width(min: 55, ideal: 75)
+                }
+            }
+        }.padding(21)
+        .task(id: model.backupRevision) { await load() }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first, url.isFileURL, SQLFormat.detect(url) != nil, model.busy[project.id] == nil else { return false }
+            model.sheet = .importDump(project, url)
+            return true
+        }
+        .alert("Rename backup", isPresented: Binding(get: { rename != nil }, set: { if !$0 { rename = nil } })) {
+            TextField("Filename", text: $newName)
+            Button("Rename") { if let rename { changeFile("Rename backup") { try BackupFiles.rename(rename, to: newName) } } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Move backup to Trash?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } })) {
+            Button("Move to Trash", role: .destructive) { if let removal { changeFile("Delete backup") { try BackupFiles.trash(removal) } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(removal?.url.lastPathComponent ?? "") }
+    }
+
+    private func configure() {
+        Task { if let folder = await Desktop.pickDirectory(at: directory) { setDirectory(folder) } }
+    }
+
+    private func setDirectory(_ folder: URL?) {
+        var preferences = PreferenceStore.project(project.id)
+        preferences.backupDirectory = folder?.path ?? ""
+        PreferenceStore.set(preferences, project: project.id)
+        Task { await load() }
+    }
+
+    private func changeFile(_ name: String, action: () throws -> Void) {
+        do {
+            try action()
+            Task { await model.log.record(project: project.name, operation: name, since: Date(), status: .succeeded, output: "", command: "") }
+            Task { await load() }
+        } catch { model.show(error) }
+    }
+
+    private func load() async {
+        let folder = PreferenceStore.directory(for: project)
+        directory = folder
+        do {
+            backups = try await Task.detached(priority: .utility) { try BackupFiles.find(in: folder) }.value
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+struct BatchBackupSheet: View {
+    let model: WorkspaceModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var ids = Set<String>()
+    @State private var temporaryStart = false
+
+    private var eligible: [Project] { model.projects.filter { [.running, .stopped].contains($0.status) && model.busy[$0.id] == nil } }
+    private var choice: [Project] { eligible.filter { ids.contains($0.id) } }
+
+    var body: some View {
+        WorkflowLayout(title: "Back up projects", project: "Select the projects to export") {
+            VStack(alignment: .leading, spacing: 10) {
+                List(eligible) { project in
+                    Toggle(isOn: Binding(get: { ids.contains(project.id) }, set: { if $0 { ids.insert(project.id) } else { ids.remove(project.id) } })) {
+                        HStack { Text(project.name); Spacer(); StatusChip(status: project.status) }
+                    }.toggleStyle(.checkbox)
+                }.frame(minHeight: 190, idealHeight: 245)
+                Toggle("Temporarily start selected stopped projects", isOn: $temporaryStart).padding(.horizontal, 14)
+                Text("Dockyard returns projects it starts to their previous stopped state.").font(.caption).foregroundStyle(.secondary)
+                    .padding([.horizontal, .bottom], 14)
+            }
+        } actions: {
+            Button("Cancel", role: .cancel) { dismiss() }
+            Button("Back Up \(choice.count) \(choice.count == 1 ? "Project" : "Projects")") { submit() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(choice.isEmpty || (choice.contains { $0.status == .stopped } && !temporaryStart))
+        }
+        .onAppear { ids = Set(eligible.filter { $0.status == .running }.map(\.id)) }
+    }
+
+    private func submit() {
+        guard let cli = model.cli else { return }
+        let targets = choice
+        let canStart = temporaryStart
+        dismiss()
+        Task {
+            await model.withOperation(targets, name: "Backing up projects") {
+                let database = Database(ddev: cli)
+                var completed: [String] = []
+                var failures: [String] = []
+                for project in targets {
+                    let format = PreferenceStore.format
+                    let directory = PreferenceStore.directory(for: project)
+                    let url = directory.appending(path: PreferenceStore.filename(project, format: format))
+                    do {
+                        _ = try await model.record(project, name: "Back up database", command: "ddev export-db") {
+                            try await database.backUp(project, to: url, temporarilyStart: canStart)
+                        }
+                        completed.append(project.name)
+                    } catch { failures.append(project.name + "  " + error.localizedDescription) }
+                    _ = try? await model.details(project)
+                }
+                let summary = completed.isEmpty ? "" : "Saved: " + completed.joined(separator: ", ")
+                model.notice = Notice(title: failures.isEmpty ? "Backups complete" : "Some backups failed",
+                                      detail: ([summary] + failures).filter { !$0.isEmpty }.joined(separator: "\n"))
+            }
+        }
+    }
+}
+
+enum ReplacePreset: String, CaseIterable, Identifiable {
+    case custom = "Custom", production = "Local to Production", fromProduction = "Production to Local"
+    case staging = "Local to Staging", fromStaging = "Staging to Local"
+    var id: Self { self }
+}
+
+struct ReplaceSheet: View {
+    let model: WorkspaceModel
+    let project: Project
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("excludeGUID") private var guid = true
+    @AppStorage("replaceMode") private var defaultMode = ReplaceMode.export
+    @State private var mode = ReplaceMode.export
+    @State private var preset = ReplacePreset.custom
+    @State private var request = Replacement()
+    @State private var projectPreferences = ProjectPreferences()
+    @State private var tables: [WPTable] = []
+    @State private var preview: ReplacementPreview?
+    @State private var format = PreferenceStore.format
+    @State private var loading = false
+    @State private var error: String?
+    @State private var confirm = false
+
+    var body: some View {
+        WorkflowLayout(title: "Search & replace", project: project.name + "  ·  WordPress database") {
+            Form {
+                Section {
+                    Picker("Operation", selection: $mode) { ForEach(ReplaceMode.allCases) { Text($0.rawValue).tag($0) } }
+                    Picker("Preset", selection: $preset) { ForEach(ReplacePreset.allCases) { Text($0.rawValue).tag($0) } }
+                    TextField("Local website", text: .constant(project.primaryURL?.absoluteString ?? "Unavailable")).disabled(true)
+                    TextField("Production URL", text: $projectPreferences.production)
+                    TextField("Staging URL", text: $projectPreferences.staging)
+                    Button("Save Project URLs") { saveURLs() }
+                }
+                Section("Replacement") {
+                    TextField("Search for", text: $request.search)
+                    TextField("Replace with", text: $request.replacement)
+                    Button("Swap Values", systemImage: "arrow.up.arrow.down") {
+                        let old = request.search
+                        request.search = request.replacement
+                        request.replacement = old
+                    }
+                    Picker("Table scope", selection: $request.scope) { ForEach(TableScope.allCases) { Text($0.rawValue).tag($0) } }
+                    if request.scope == .selected {
+                        if tables.isEmpty { Button("Load Tables") { loadTables() }.disabled(loading) }
+                        ForEach(tables) { table in
+                            Toggle(table.name, isOn: Binding(get: { request.tables.contains(table.name) }, set: {
+                                if $0 { request.tables.insert(table.name) } else { request.tables.remove(table.name) }
+                            }))
+                        }
+                    }
+                    Toggle("Exclude GUID columns", isOn: $request.excludeGUID)
+                    Toggle("Ignore case", isOn: $request.ignoreCase)
+                    if mode == .export {
+                        Toggle("Preserve tables outside the replacement scope", isOn: $request.preserveOtherTables)
+                        Picker("Export format", selection: $format) { ForEach(SQLFormat.allCases) { Text($0.title).tag($0) } }
+                    }
+                }
+                if let preview {
+                    Section("Preview — \(preview.total) replacements") {
+                        ForEach(preview.counts) { item in LabeledContent(item.table, value: item.count.formatted()) }
+                        if !preview.skipped.isEmpty {
+                            Text("Outside the replacement scope: " + preview.skipped.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if let error { Section { Text(error).foregroundStyle(.red) } }
+            }.formStyle(.grouped).frame(width: 580, height: 505)
+                .disabled(loading)
+        } actions: {
+            if loading { ProgressView().controlSize(.small) }
+            Button("Cancel", role: .cancel) { dismiss() }.disabled(loading)
+            Button("Preview") { runPreview() }.disabled(loading || !valid)
+            if mode == .export {
+                Button("Export…") { export() }.keyboardShortcut(.defaultAction).disabled(loading || !valid)
+            } else {
+                Button("Review Replacement…") { confirm = true }.keyboardShortcut(.defaultAction)
+                    .disabled(loading || preview?.request != request || (preview?.total ?? 0) == 0)
+            }
+        }
+        .interactiveDismissDisabled(loading)
+        .onAppear {
+            mode = defaultMode
+            projectPreferences = PreferenceStore.project(project.id)
+            request.excludeGUID = guid
+            request.search = project.primaryURL?.absoluteString ?? ""
+        }
+        .onChange(of: preset) { _, _ in fillPreset() }
+        .onChange(of: request) { _, _ in preview = nil }
+        .onChange(of: mode) { _, _ in preview = nil }
+        .alert("Modify \(project.name)’s local database?", isPresented: $confirm) {
+            Button("Back Up and Replace", role: .destructive) { modify() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Dockyard will create a backup before applying the \(preview?.total ?? 0) previewed replacements.") }
+    }
+
+    private var valid: Bool { (try? request.validate()) != nil && model.busy[project.id] == nil }
+
+    private func fillPreset() {
+        let local = project.primaryURL?.absoluteString ?? ""
+        switch preset {
+        case .custom: break
+        case .production: request.search = local; request.replacement = projectPreferences.production
+        case .fromProduction: request.search = projectPreferences.production; request.replacement = local
+        case .staging: request.search = local; request.replacement = projectPreferences.staging
+        case .fromStaging: request.search = projectPreferences.staging; request.replacement = local
+        }
+    }
+
+    private func saveURLs() {
+        let values = [projectPreferences.production, projectPreferences.staging].filter { !$0.isEmpty }
+        guard values.allSatisfy({ ProjectJSON.webURL($0) != nil }) else { error = "Enter valid HTTP or HTTPS URLs."; return }
+        PreferenceStore.set(projectPreferences, project: project.id)
+        error = nil
+        fillPreset()
+    }
+
+    private func loadTables() {
+        guard let cli = model.cli else { return }
+        loading = true
+        Task {
+            defer { loading = false }
+            do { tables = try await WordPress(ddev: cli).tables(project) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func runPreview() {
+        guard let cli = model.cli else { return }
+        let inputs = request
+        loading = true
+        error = nil
+        preview = nil
+        Task {
+            defer { loading = false }
+            await model.withOperation([project], name: "Previewing WordPress replacements") {
+                do {
+                    preview = try await model.record(project, name: "Preview replacements", command: "wp search-replace --dry-run") {
+                        try await WordPress(ddev: cli).preview(project, request: inputs)
+                    }
+                } catch { self.error = error.localizedDescription + " " + ((error as? LocalizedError)?.recoverySuggestion ?? "") }
+            }
+        }
+    }
+
+    private func export() {
+        guard let cli = model.cli else { return }
+        let inputs = request
+        Task {
+            let name = PreferenceStore.filename(project, format: format, suffix: "-replaced")
+            guard let url = await Desktop.destination(name, format: format, location: PreferenceStore.directory(for: project)) else { return }
+            let output = SQLFormat.detect(url) == nil ? url.appendingPathExtension(format.rawValue) : url
+            dismiss()
+            await model.withOperation([project], name: "Exporting WordPress database") {
+                let result = try await model.record(project, name: "Export replacements", command: "wp search-replace --export") {
+                    try await WordPress(ddev: cli).export(project, request: inputs, destination: output)
+                }
+                let detail = result.skipped.isEmpty ? "" : (result.preserved ? "Preserved without changes: " : "Excluded from the export: ") + result.skipped.joined(separator: ", ")
+                model.outputNotice(output, size: result.bytes, detail: detail)
+            }
+        }
+    }
+
+    private func modify() {
+        guard let cli = model.cli, let preview else { return }
+        let inputs = request
+        dismiss()
+        Task {
+            await model.withOperation([project], name: "Replacing WordPress data") {
+                let backup = PreferenceStore.safetyBackup(project)
+                try await model.record(project, name: "Replace local data", command: "wp search-replace") {
+                    try await WordPress(ddev: cli).modify(project, request: inputs, preview: preview, backup: backup)
+                }
+                model.notice = Notice(title: "WordPress replacement complete", detail: "Pre-change backup: " + backup.path, file: backup)
+            }
+        }
+    }
+}

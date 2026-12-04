@@ -1,0 +1,470 @@
+import AppKit
+import DockyardCore
+import SwiftUI
+
+extension Color {
+    static var harbour: Color { Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.34, green: 0.82, blue: 0.79, alpha: 1)
+            : NSColor(srgbRed: 0.06, green: 0.40, blue: 0.42, alpha: 1)
+    }) }
+    static var panel: Color { Color(nsColor: .controlBackgroundColor) }
+}
+
+struct StatusChip: View {
+    let status: ProjectStatus
+    var colour: Color {
+        switch status {
+        case .running: .green
+        case .starting, .stopping, .restarting: .orange
+        case .error, .unavailable: .red
+        default: .secondary
+        }
+    }
+    var body: some View {
+        Label(status.rawValue, systemImage: status == .error || status == .unavailable ? "exclamationmark.circle.fill" : "circle.fill")
+            .font(.caption.weight(.medium))
+            .labelStyle(TinyStatusStyle())
+            .foregroundStyle(colour)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(colour.opacity(0.11), in: Capsule())
+            .fixedSize()
+    }
+}
+
+struct TinyStatusStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.system(size: 7))
+            configuration.title
+        }
+    }
+}
+
+struct AppMark: View {
+    var size: CGFloat
+    var body: some View {
+        Group {
+            if let url = Bundle.main.url(forResource: "Dockyard-Icon", withExtension: "png"), let image = NSImage(contentsOf: url) {
+                Image(nsImage: image).resizable()
+            } else {
+                Image(systemName: "shippingbox.fill").resizable().scaledToFit().foregroundStyle(Color.harbour)
+            }
+        }.frame(width: size, height: size)
+    }
+}
+
+struct WorkspaceView: View {
+    @Bindable var model: WorkspaceModel
+    @AppStorage("projectRefresh") private var refreshInterval = 20
+    @AppStorage("confirmStopAll") private var confirmStop = true
+    @AppStorage("sidebarVisible") private var sidebarVisible = true
+    @AppStorage("sidebarWidth") private var sidebarWidth = 230.0
+    @AppStorage("showStopped") private var showStopped = true
+    @AppStorage("sortProjects") private var defaultSort = ProjectSort.name
+    @State private var confirmation: Lifecycle?
+    @State private var visibility: NavigationSplitViewVisibility = .all
+    @State private var windowVisible = true
+    @State private var terminals = TerminalSessions.shared
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $visibility) {
+            sidebar
+                .frame(minWidth: 185, idealWidth: sidebarWidth)
+                .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width in
+                    if (185...340).contains(width), abs(width - sidebarWidth) > 1 { sidebarWidth = width }
+                }
+                .navigationSplitViewColumnWidth(min: 185, ideal: sidebarWidth, max: 340)
+        } detail: {
+            VStack(spacing: 0) {
+                if terminalProject.map({ terminals.visible($0.id) && terminals.maximised.contains($0.id) }) != true { detail }
+                TerminalDeck(model: model, terminals: terminals, project: terminalProject, windowVisible: windowVisible)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+        }
+        .navigationSplitViewStyle(.balanced)
+        .tint(.harbour)
+        .background(WindowTracking(isVisible: $windowVisible))
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    Task { await model.openFolder() }
+                } label: { Label("Open DDEV Project", systemImage: "folder.badge.plus") }
+                    .disabled(!model.dependencies.ready)
+                Button {
+                    Task { await model.refresh(redetect: true, report: true) }
+                } label: { Label("Refresh Projects", systemImage: "arrow.clockwise") }
+                    .disabled(model.refreshing)
+                Menu {
+                    Button("Start All Available Projects…") { confirmation = .start }
+                        .disabled(!model.projects.contains { $0.status == .stopped })
+                    Button(confirmStop ? "Stop All Running Projects…" : "Stop All Running Projects") {
+                        if confirmStop { confirmation = .stop } else { runGlobal(.stop) }
+                    }.disabled(!model.projects.contains { $0.status == .running })
+                    Button("Restart Selected Projects") {
+                        let targets = model.selectedProject.map { [$0] } ?? model.projects.filter { model.selectedRows.contains($0.id) }
+                        Task { await model.perform(.restart, on: targets.filter { $0.status == .running }) }
+                    }.disabled(model.selectedRows.isEmpty && model.selectedProject?.status != .running)
+                    Divider()
+                    Button("Back Up All Projects…") { model.sheet = .backupAll }.disabled(model.projects.isEmpty)
+                } label: { Label("Workspace Actions", systemImage: "ellipsis.circle") }
+            }
+        }
+        .task(id: refreshInterval) {
+            await model.refresh(redetect: !model.hasLoaded)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(max(5, refreshInterval)))
+                if !Task.isCancelled && windowVisible { await model.refresh() }
+            }
+        }
+        .onAppear { visibility = sidebarVisible ? .all : .detailOnly }
+        .onChange(of: visibility) { _, new in sidebarVisible = new != .detailOnly }
+        .onReceive(NotificationCenter.default.publisher(for: .toggleTerminal)) { _ in
+            if let project = model.selectedProject {
+                model.selection = .project(project.id)
+                terminals.toggle(project.id)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .focusSearch)) { _ in
+            if case .project = model.selection { model.selection = .all }
+            if model.selection == .resources || model.selection == .activity { model.selection = .all }
+            searchFocused = true
+        }
+        .sheet(item: $model.sheet) { sheet in
+            switch sheet {
+            case .export(let project): ExportSheet(model: model, project: project)
+            case .importDump(let project, let file): ImportSheet(model: model, project: project, initialFile: file)
+            case .backupAll: BatchBackupSheet(model: model)
+            case .replace(let project): ReplaceSheet(model: model, project: project)
+            }
+        }
+        .alert("Workspace actions", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } })) {
+            if let action = confirmation {
+                Button(action == .start ? "Start Projects" : "Stop Projects", role: action == .stop ? .destructive : nil) { runGlobal(action) }
+            }
+            Button("Cancel", role: .cancel) { confirmation = nil }
+        } message: {
+            Text(confirmation == .start ? "Start every available stopped project?" : "Stop every running project managed by Dockyard?")
+        }
+        .alert(item: $model.notice) { notice in
+            if let file = notice.file {
+                Alert(title: Text(notice.title), message: Text(notice.detail), primaryButton: .default(Text("Reveal in Finder")) { Desktop.reveal(file) },
+                      secondaryButton: .cancel(Text("Done")))
+            } else {
+                Alert(title: Text(notice.title), message: Text(notice.detail), dismissButton: .default(Text("OK")))
+            }
+        }
+    }
+
+    private var terminalProject: Project? {
+        if case .project = model.selection { return model.selectedProject }
+        return nil
+    }
+
+    private func runGlobal(_ action: Lifecycle) {
+        let targets = model.projects.filter { $0.status == (action == .start ? .stopped : .running) && model.busy[$0.id] == nil }
+        confirmation = nil
+        Task { await model.perform(action, on: targets) }
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 9) {
+                AppMark(size: 39)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Dockyard").font(.headline).lineLimit(1).minimumScaleFactor(0.85)
+                    Text("DDEV for macOS").font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+                }
+                Spacer()
+            }.padding(.horizontal, 15).padding(.top, 13).padding(.bottom, 9)
+
+            List(selection: $model.selection) {
+                Section("Workspace") {
+                    row(.all, count: model.projects.count)
+                    row(.running, count: model.projects.filter { $0.status == .running }.count)
+                    row(.stopped)
+                    row(.favourites)
+                }
+                Section("Utilities") {
+                    row(.resources)
+                    row(.activity)
+                }
+                if !model.projects.isEmpty {
+                    Section("Projects") {
+                        ForEach(model.projects.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { project in
+                            if showStopped || project.status != .stopped {
+                                Label(project.name, systemImage: "shippingbox").tag(WorkspacePage.project(project.id))
+                                    .contextMenu { ProjectActions(model: model, project: project) }
+                            }
+                        }
+                    }
+                }
+            }.listStyle(.sidebar)
+            Divider()
+            HStack(spacing: 7) {
+                Circle().fill(model.dependencies.ready ? .green : .orange).frame(width: 6, height: 6)
+                Text(model.dependencies.ready ? "Local engine ready" : model.refreshing ? "Checking environment…" : "Setup required")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 4)
+                SettingsLink { Image(systemName: "gearshape").accessibilityLabel("Settings") }.buttonStyle(.borderless)
+            }.padding(13)
+        }
+    }
+
+    private func row(_ page: WorkspacePage, count: Int? = nil) -> some View {
+        HStack {
+            Label(page.title, systemImage: page.icon)
+            Spacer()
+            if let count, count > 0 { Text(count.formatted()).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+        }.tag(page)
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch model.selection ?? .all {
+        case .resources: ResourcesView(model: model, windowVisible: windowVisible)
+        case .activity: ActivityView(model: model)
+        case .project(let id):
+            if let project = model.projects.first(where: { $0.id == id }) {
+                ProjectDetail(model: model, project: project).id(id)
+            } else { ContentUnavailableView("Project unavailable", systemImage: "folder.badge.questionmark", description: Text("Refresh or open the project’s current folder.")) }
+        default: projectList
+        }
+    }
+
+    private var filtered: [Project] {
+        model.projects.filter {
+            let matchesPage: Bool
+            switch model.selection {
+            case .running: matchesPage = model.status($0) == .running
+            case .stopped: matchesPage = model.status($0) == .stopped
+            case .favourites: matchesPage = model.favourites.contains($0.id)
+            default: matchesPage = showStopped || model.status($0) != .stopped
+            }
+            return matchesPage && (model.typeFilter.isEmpty || $0.type == model.typeFilter)
+                && (model.search.isEmpty || [$0.name, $0.type, $0.root.path, $0.primaryURL?.absoluteString ?? ""].contains { $0.localizedCaseInsensitiveContains(model.search) })
+        }.sorted {
+            let lhs = defaultSort == .name ? $0.name : defaultSort == .type ? $0.type : model.status($0).rawValue
+            let rhs = defaultSort == .name ? $1.name : defaultSort == .type ? $1.type : model.status($1).rawValue
+            return (lhs == rhs ? $0.name.localizedStandardCompare($1.name) : lhs.localizedStandardCompare(rhs)) == .orderedAscending
+        }
+    }
+
+    private var projectList: some View {
+        VStack(alignment: .leading, spacing: 17) {
+            PageHeading(title: (model.selection ?? .all).title, subtitle: "Your local development workspace")
+            if !model.hasLoaded && model.refreshing {
+                Spacer()
+                ProgressView("Checking DDEV and Docker…").frame(maxWidth: .infinity)
+                Spacer()
+            } else if !model.dependencies.ready && model.projects.isEmpty {
+                SetupView(model: model)
+                Spacer()
+            } else {
+                HStack(spacing: 12) {
+                    MetricCard(label: "Registered", value: model.projects.count.formatted(), icon: "square.stack.3d.up", color: .harbour)
+                    MetricCard(label: "Running", value: model.projects.filter { $0.status == .running }.count.formatted(), icon: "play.circle", color: .green)
+                    MetricCard(label: "Favourites", value: model.favourites.count.formatted(), icon: "star", color: .orange)
+                }
+                listControls
+                if filtered.isEmpty {
+                    ContentUnavailableView(model.search.isEmpty ? "No projects here" : "No matching projects",
+                                           systemImage: model.search.isEmpty ? "shippingbox" : "magnifyingglass",
+                                           description: Text(model.projects.isEmpty ? "Open a folder containing an existing .ddev/config.yaml." : "Try another search or workspace filter."))
+                        .frame(maxHeight: .infinity)
+                } else { table }
+            }
+        }.padding(24)
+    }
+
+    private var listControls: some View {
+        HStack(spacing: 11) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search projects", text: $model.search).textFieldStyle(.plain).focused($searchFocused)
+                if !model.search.isEmpty {
+                    Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
+                }
+            }.padding(8).frame(maxWidth: 260)
+                .background(Color.panel, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
+            Picker("Project type", selection: $model.typeFilter) {
+                Text("All types").tag("")
+                ForEach(Array(Set(model.projects.map(\.type))).filter { !$0.isEmpty }.sorted(), id: \.self) { Text($0).tag($0) }
+            }.labelsHidden().frame(width: 120)
+            Picker("Sort", selection: $defaultSort) {
+                ForEach(ProjectSort.allCases) { Text($0.rawValue).tag($0) }
+            }.labelsHidden().frame(width: 105)
+            Spacer()
+            if model.refreshing { ProgressView().controlSize(.small) }
+            Text("\(filtered.count) \(filtered.count == 1 ? "project" : "projects")").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var table: some View {
+        Table(of: Project.self, selection: $model.selectedRows) {
+            TableColumn("Project") { project in
+                HStack(spacing: 8) {
+                    Image(systemName: model.favourites.contains(project.id) ? "star.fill" : "shippingbox")
+                        .foregroundStyle(model.favourites.contains(project.id) ? .orange : .harbour)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(project.name).fontWeight(.medium)
+                        Text(project.root.path).foregroundStyle(.secondary).font(.caption).lineLimit(1).truncationMode(.middle).help(project.root.path)
+                    }
+                }.padding(.vertical, 5)
+            }.width(min: 145, ideal: 245)
+            TableColumn("Status") { StatusChip(status: model.status($0)) }.width(min: 90, ideal: 105)
+            TableColumn("Type", value: \.type).width(min: 65, ideal: 100)
+            TableColumn("PHP") { Text($0.php.isEmpty ? "—" : $0.php).monospacedDigit() }.width(min: 42, ideal: 52)
+            TableColumn("Database") { Text($0.databaseLabel.isEmpty ? "—" : $0.databaseLabel) }.width(min: 78, ideal: 105)
+            TableColumn("Website") { project in
+                if let url = project.primaryURL {
+                    Button(url.host() ?? url.absoluteString) {
+                        Task { do { try await Desktop.browse(url) } catch { model.show(error) } }
+                    }.buttonStyle(.link).lineLimit(1).help(url.absoluteString)
+                } else { Text("—").foregroundStyle(.secondary) }
+            }.width(min: 95, ideal: 160)
+        } rows: {
+            ForEach(filtered) { project in TableRow(project) }
+        }
+        .contextMenu(forSelectionType: String.self) { selection in
+            if selection.count == 1, let project = filtered.first(where: { selection.contains($0.id) }) {
+                ProjectActions(model: model, project: project, includeDetails: true)
+            } else if selection.count > 1 {
+                Button("Restart Selected Projects") {
+                    Task { await model.perform(.restart, on: filtered.filter { selection.contains($0.id) && $0.status == .running }) }
+                }
+            }
+        } primaryAction: { selection in
+            if let id = selection.first { model.selection = .project(id) }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
+    }
+}
+
+struct PageHeading: View {
+    let title: String
+    let subtitle: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 31, weight: .semibold)).tracking(-0.8)
+            Text(subtitle).foregroundStyle(.secondary).font(.callout)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct MetricCard: View {
+    let label: String
+    let value: String
+    let icon: String
+    let color: Color
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(label, systemImage: icon).font(.subheadline.weight(.medium)).foregroundStyle(color)
+            Text(value).font(.system(size: 25, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.panel, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
+    }
+}
+
+struct SetupView: View {
+    var model: WorkspaceModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 13) {
+                AppMark(size: 57)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Connect your local environment").font(.title2.weight(.semibold))
+                    Text("Your local development, under control.").foregroundStyle(.secondary)
+                }
+            }
+            Divider()
+            dependency("DDEV", ready: model.dependencies.ddev != nil, detail: model.dependencies.version,
+                       link: "https://docs.ddev.com/en/stable/users/install/ddev-installation/")
+            dependency("Docker CLI", ready: model.dependencies.docker != nil, detail: model.dependencies.docker?.path ?? "",
+                       link: "https://docs.ddev.com/en/stable/users/install/docker-installation/")
+            dependency("Docker engine", ready: model.dependencies.engine, detail: model.dependencies.reason, link: nil)
+            dependency("Visual Studio Code", ready: model.dependencies.editor, detail: "Optional", link: "https://code.visualstudio.com/docs/setup/mac")
+            HStack {
+                Button("Detect Again") { Task { await model.refresh(redetect: true, report: true) } }.buttonStyle(.borderedProminent)
+                    .disabled(model.refreshing)
+                SettingsLink { Text("Open Settings") }
+            }
+        }.padding(21).frame(maxWidth: 630, alignment: .leading)
+            .background(Color.panel, in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.quaternary))
+    }
+
+    private func dependency(_ title: String, ready: Bool, detail: String, link: String?) -> some View {
+        HStack {
+            Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.circle").foregroundStyle(ready ? .green : .orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.medium)
+                Text(detail.isEmpty ? (ready ? "Available" : "Unavailable") : detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !ready, let link, let url = URL(string: link) { Link("Installation Guide", destination: url) }
+        }
+    }
+}
+
+struct ProjectActions: View {
+    let model: WorkspaceModel
+    let project: Project
+    var includeDetails = false
+    private var busy: Bool { model.busy[project.id] != nil || !model.dependencies.ready }
+    var body: some View {
+        if includeDetails {
+            Button("Show Project Details") { model.selection = .project(project.id) }
+            Divider()
+        }
+        Button("Start") { operate(.start) }.disabled(busy || project.status == .running || project.status == .unavailable)
+        Button("Stop") { operate(.stop) }.disabled(busy || project.status != .running)
+        Button("Restart") { operate(.restart) }.disabled(busy || project.status != .running)
+        Divider()
+        Button("Open Website") { open(project.primaryURL) }.disabled(project.primaryURL == nil)
+        Button("Open Mailpit") { open(project.mailpit) }.disabled(project.mailpit == nil || project.status != .running)
+        Button("Open in Editor") { Task { do { try await Desktop.editor(project.root) } catch { model.show(error) } } }
+        Button("Reveal in Finder") { Desktop.reveal(project.root) }
+        Button("Open in Terminal") { Task { do { try await Desktop.terminal(project.root) } catch { model.show(error) } } }
+        Divider()
+        Button("Copy Website URL") { if let url = project.primaryURL { Desktop.copy(url.absoluteString) } }.disabled(project.primaryURL == nil)
+        Button("Copy Directory Path") { Desktop.copy(project.root.path) }
+        Button("View Project Logs") { model.selection = .project(project.id); model.detailTab = .logs }
+        Button(model.favourites.contains(project.id) ? "Remove from Favourites" : "Add to Favourites") { model.toggleFavourite(project) }
+    }
+    private func operate(_ action: Lifecycle) { Task { await model.perform(action, on: [project]) } }
+    private func open(_ url: URL?) {
+        if let url { Task { do { try await Desktop.browse(url) } catch { model.show(error) } } }
+    }
+}
+
+struct WindowTracking: NSViewRepresentable {
+    @Binding var isVisible: Bool
+    func makeNSView(context: Context) -> TrackingView {
+        let view = TrackingView()
+        view.onVisibility = { visible in isVisible = visible }
+        return view
+    }
+    func updateNSView(_ view: TrackingView, context: Context) { view.onVisibility = { visible in isVisible = visible } }
+    final class TrackingView: NSView {
+        var onVisibility: ((Bool) -> Void)?
+        private var changes: [any NSObjectProtocol] = []
+        override func viewDidMoveToWindow() {
+            changes.forEach(NotificationCenter.default.removeObserver)
+            changes.removeAll()
+            guard let window else { return }
+            window.setFrameAutosaveName("DockyardWorkspace")
+            for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
+                changes.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.report() }
+                })
+            }
+            DispatchQueue.main.async { [weak self] in self?.report() }
+        }
+        private func report() { onVisibility?(window?.occlusionState.contains(.visible) == true && window?.isMiniaturized == false) }
+        deinit { changes.forEach(NotificationCenter.default.removeObserver) }
+    }
+}
