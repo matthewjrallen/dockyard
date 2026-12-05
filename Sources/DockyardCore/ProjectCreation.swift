@@ -17,6 +17,7 @@ public struct CreationPreset: Codable, Equatable, Sendable {
     public var docroot = ""
     public var parent = ""
     public var wordpress = WordPressSetup.fresh
+    public var environment: [String: String]?
     public var framework = false
     public var start = true
     public var git = false
@@ -32,6 +33,8 @@ public struct CreationCapabilities: Sendable {
     public let types: [String]
     public let php: [String]
     public let databases: [String]
+    public let webservers: [String]
+    public let performanceModes: [String]
     public let flags: Set<String>
     public let suffix: String?
     public let phpDefault: String?
@@ -50,6 +53,10 @@ public struct CreationCapabilities: Sendable {
         php = known ? ["5.6", "7.0", "7.1", "7.2", "7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5"] : []
         databases = known ? ["mariadb:10.11", "mariadb:11.4", "mariadb:11.8", "mysql:8.0", "mysql:8.4",
                              "postgres:15", "postgres:16", "postgres:17"] : []
+        let webHelp = help.split(whereSeparator: \.isNewline).first { $0.contains("--webserver-type ") } ?? ""
+        webservers = ["nginx-fpm", "apache-fpm", "generic"].filter { webHelp.contains($0) }
+        let performanceHelp = help.split(whereSeparator: \.isNewline).first { $0.contains("--performance-mode ") } ?? ""
+        performanceModes = ["global", "none", "mutagen", "nfs"].filter { performanceHelp.contains("\""+$0+"\"") }
         self.suffix = suffix
         func defaultValue(_ flag: String) -> String? {
             guard let line = help.split(whereSeparator: \.isNewline).first(where: { $0.contains("--" + flag + " ") }),

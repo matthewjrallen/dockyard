@@ -168,9 +168,20 @@ struct BackupsPanel: View {
                     Button("Use Default Backup Folder") { setDirectory(nil) }
                     Button("Refresh Backups") { Task { await load() } }
                 } label: { Image(systemName: "folder").accessibilityLabel("Backup Folder") }.fixedSize()
+                Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(model.busy[project.id] != nil || !model.dependencies.ready)
                 Button("Import…") { model.sheet = .importDump(project, nil) }.disabled(model.busy[project.id] != nil)
                 Button("New Backup…") { model.sheet = .export(project) }.buttonStyle(.borderedProminent)
                     .disabled(project.status != .running || model.busy[project.id] != nil)
+            }
+            if let fresh = model.projects.first(where: { $0.id == project.id }), fresh.status == .running,
+               !fresh.databaseConnection.isEmpty {
+                DisclosureGroup("Local database connection") {
+                    InfoField(label: "Host", value: fresh.databaseConnection["published_port"] == nil ? "" : "127.0.0.1")
+                    InfoField(label: "Published port", value: fresh.databaseConnection["published_port"] ?? "")
+                    InfoField(label: "Database", value: fresh.databaseConnection["dbname"] ?? "")
+                    InfoField(label: "User", value: fresh.databaseConnection["username"] ?? "")
+                    Button("Copy Password") { Task { await model.copyDatabasePassword(fresh) } }
+                }
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)

@@ -64,6 +64,13 @@ enum PreferenceStore {
         }
     }
 
+    static func visualStudioCode(_ url: URL) async throws {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") else {
+            throw DockyardError("Visual Studio Code is unavailable.")
+        }
+        _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init())
+    }
+
     static func editor(_ url: URL) async throws {
         let editor = UserDefaults.standard.string(forKey: "editor") ?? ""
         let app = editor.isEmpty ? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") : URL(fileURLWithPath: editor)

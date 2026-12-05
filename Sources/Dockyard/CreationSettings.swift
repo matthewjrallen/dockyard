@@ -71,6 +71,7 @@ struct CreationSettings: View {
                 Toggle("Remember previous wizard selections", isOn: $remember)
             }
             Section("Project presets") {
+                Button("New Preset…") { edited = NamedCreationPreset(name: "", options: CreationPreset()) }
                 ForEach(CreationPreferences.builtIns, id: \.0) { name, options in
                     LabeledContent(name) { Button("Duplicate") { edited = NamedCreationPreset(name: name + " Copy", options: options) } }
                 }
@@ -111,6 +112,18 @@ struct PresetEditor: View {
             TextField("Web server", text: $entry.options.web)
             TextField("Database", text: $entry.options.database)
             TextField("Node.js", text: $entry.options.node)
+            TextField("Composer version", text: environmentValue("composer_version", fallback: ""))
+            Picker("Xdebug at startup", selection: environmentValue("xdebug_enabled", fallback: "")) {
+                Text("Leave unchanged").tag("")
+                Text("Enabled").tag("true")
+                Text("Disabled").tag("false")
+            }
+            Picker("File synchronisation", selection: environmentValue("performance_mode", fallback: "")) {
+                Text("Leave unchanged").tag("")
+                Text("Global default").tag("global")
+                Text("None").tag("none")
+                Text("Mutagen").tag("mutagen")
+            }
             TextField("Document root", text: $entry.options.docroot)
             TextField("Parent directory", text: $entry.options.parent)
             Picker("WordPress setup", selection: $entry.options.wordpress) {
@@ -131,4 +144,12 @@ struct PresetEditor: View {
             }
         }.formStyle(.grouped).frame(width: 510, height: 580)
     }
+    private func environmentValue(_ key: String, fallback: String) -> Binding<String> {
+        Binding(get: { entry.options.environment?[key] ?? fallback }, set: { value in
+            var options = entry.options.environment ?? [:]
+            options[key] = value.isEmpty ? nil : value
+            entry.options.environment = options
+        })
+    }
+
 }

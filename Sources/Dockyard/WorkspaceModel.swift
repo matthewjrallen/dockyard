@@ -30,7 +30,7 @@ enum WorkspacePage: Hashable {
 }
 
 enum DetailTab: String, CaseIterable, Identifiable {
-    case overview = "Overview", database = "Database", wordpress = "WordPress", configuration = "Configuration", logs = "Logs"
+    case overview = "Overview", database = "Database", wordpress = "WordPress", configuration = "Configuration", diagnostics = "Diagnostics", logs = "Logs"
     var id: Self { self }
 }
 
@@ -53,9 +53,10 @@ struct Notice: Identifiable {
 }
 
 enum WorkflowSheet: Identifiable {
-    case export(Project), importDump(Project, URL?), backupAll, replace(Project), newProject, migration(Project, String)
+    case databaseMigration(Project), export(Project), importDump(Project, URL?), backupAll, replace(Project), newProject, migration(Project, String)
     var id: String {
         switch self {
+        case .databaseMigration(let project): "databaseMigration" + project.id
         case .export(let project): "export" + project.id
         case .importDump(let project, _): "import" + project.id
         case .backupAll: "backupAll"
@@ -71,13 +72,24 @@ enum WorkflowSheet: Identifiable {
     var selection: WorkspacePage? = .all {
         didSet {
             guard selection != oldValue else { return }
+            if case .project(let previous) = oldValue, !discardEnvironmentDraft(previous) { selection = oldValue; return }
             if case .project(let id) = selection, UserDefaults.standard.object(forKey: "rememberSelection") as? Bool ?? true {
                 UserDefaults.standard.set(id, forKey: "lastProject")
             }
             detailTab = .overview
         }
     }
-    var detailTab = DetailTab.overview
+    var detailTab = DetailTab.overview {
+        didSet {
+            if oldValue == .configuration, detailTab != oldValue, let project = selectedProject,
+               !discardEnvironmentDraft(project.id) { detailTab = oldValue }
+        }
+    }
+    var environmentDrafts: [String: EnvironmentDraft] = [:]
+    var environmentReports: [String: DiagnosticReport] = [:]
+    var cachedEnvironmentCapabilities: (version: String, executable: URL, value: CreationCapabilities)?
+    var environmentRevision = 0
+    var environmentMigrationTarget: String?
     var selectedRows = Set<String>()
     var favourites = Set<String>()
     var search = ""
@@ -236,6 +248,14 @@ enum WorkflowSheet: Identifiable {
     func perform(_ action: Lifecycle, on targets: [Project]) async {
         guard let cli, !targets.isEmpty else { return }
         let name = action.rawValue.capitalized
+        if action == .restart {
+            let warnings = targets.compactMap { terminalWarning($0).isEmpty ? nil : $0.name }
+            if UserDefaults.standard.object(forKey: "environmentRestartConfirmation") as? Bool != false || !warnings.isEmpty {
+                let text = targets.map(\.name).joined(separator: ", ")
+                let warning = warnings.isEmpty ? "" : "\n\nOpen terminal sessions may be interrupted for " + warnings.joined(separator: ", ") + "."
+                guard confirmEnvironment("Restart selected projects?", detail: text + warning, button: "Restart") else { return }
+            }
+        }
         await withOperation(targets, name: name, status: action.progress) {
             var failures: [String] = []
             for project in targets {
@@ -251,6 +271,9 @@ enum WorkflowSheet: Identifiable {
                                      command: "ddev " + action.rawValue)
                 }
                 _ = try? await details(project)
+                if [.start, .restart].contains(action), UserDefaults.standard.bool(forKey: "environmentDiagnoseOnStart") {
+                    await diagnose(project, lightweight: true)
+                }
             }
             if !failures.isEmpty {
                 throw DockyardError("Some project operations failed.", detail: failures.joined(separator: "\n") + "\nSee Activity Log for command output.")
@@ -322,6 +345,18 @@ struct ConfigDocument: Identifiable, Sendable {
         let documents = (try? load(project, onlySettings: true)) ?? []
         var values: [String: String] = [:]
         for document in documents where document.url.lastPathComponent.hasPrefix("config.") {
+            let name = document.url.lastPathComponent
+            let bytes = Data(document.yaml.utf8)
+            if [EnvironmentSnapshot.overrideName, EnvironmentMigration.filename].contains(name),
+               bytes.starts(with: EnvironmentService.marker),
+               let payload = try? JSONSerialization.jsonObject(with: Data(bytes.dropFirst(EnvironmentService.marker.count))) as? [String: Any] {
+                if let php = payload["php_version"] as? String { values["php_version"] = php }
+                if let database = payload["database"] as? [String: Any] {
+                    values["type"] = ProjectJSON.text(database["type"])
+                    values["version"] = ProjectJSON.text(database["version"])
+                }
+                continue
+            }
             var database = false
             for line in document.yaml.split(whereSeparator: \.isNewline) {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)

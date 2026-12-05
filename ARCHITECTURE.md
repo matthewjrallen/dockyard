@@ -29,3 +29,11 @@ WordPress installation supplies the administrator password through anonymous inp
 - [WP-CLI search and replace](https://developer.wordpress.org/cli/commands/search-replace/)
 - [Sparkle updater delegate](https://sparkle-project.org/documentation/api-reference/Protocols/SPUUpdaterDelegate.html)
 - [GhosttyKit 1.5.2](https://github.com/Lakr233/libghostty-spm/tree/1.5.2)
+
+## Environment Manager
+
+- DDEV's processed configuration is the effective configuration source. Dockyard checks the installed CLI flags and uses the macOS YAML parser for project and global configuration provenance. The parser runs in safe mode through the command runner. Runtime facts come from verified web and database containers.
+- Drafts belong to the selected project. Apply writes an atomically replaced `.ddev/config.zz-dockyard.yaml` containing only Dockyard settings. Original YAML and arbitrary overrides retain their bytes. The editor compares local and global snapshots before applying and checks DDEV's resulting effective values. It restores its own file after validation failure when the file still matches its attempted write.
+- Configuration history lives under Dockyard Application Support. It records field-level changes and keeps owner-only copies of earlier Dockyard overrides. Restoration goes through the same review, capability and stale-configuration checks.
+- Database migration has a separate override and workflow. It verifies the exact volume mount and schema, exports and tests a gzip backup, and validates the selected replacement with DDEV's volume-specific command. The credential-sensitive command wrapper keeps raw configuration, SQL and connection passwords out of Activity Log.
+- Writes, migrations, Xdebug changes and client startup reuse `CriticalOperations` through the workspace model. This prevents same-project conflicts and defers Sparkle installation. Optional diagnostics use bounded read-only checks and reuse the WordPress local database guards.

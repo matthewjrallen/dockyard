@@ -32,11 +32,11 @@ Transfer the export only through protected release storage. Delete any transient
 2. Commit, push to `main` and confirm the build workflow passes. Qualify the update on two isolated builds using the matrix below.
 3. Start **Actions → Publish Dockyard → Run workflow** on `main` with the new version and build. For publication from the release Mac instead, use an authenticated `gh`, Developer ID Application identity and notarisation Keychain profile.
 
-For example, use the following commands for version 1.1.1, build 3.
+For example, use the following commands for version 1.2.0, build 3.
 
 ```sh
-./scripts/release.sh 1.1.1 --build 3 --dry-run
-./scripts/release.sh 1.1.1 --build 3 --publish
+./scripts/release.sh 1.2.0 --build 3 --dry-run
+./scripts/release.sh 1.2.0 --build 3 --publish
 ```
 
 Set `DOCKYARD_SIGN_IDENTITY` and `DOCKYARD_NOTARY_PROFILE` in the environment or the ignored `Config/Release.local.env` for the local command. An invocation without `--publish` prepares local signed assets and an appcast. Set `DOCKYARD_PREVIOUS_APPCAST` to a verified copy of the existing feed when rehearsing a release. Each preparation creates a fresh directory under `dist`. Move local rehearsal output aside before publishing that version. For personal ad hoc builds, use `scripts/build.sh universal` and `scripts/package.sh`.

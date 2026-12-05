@@ -38,6 +38,7 @@ public struct DockerSnapshot: Sendable {
 }
 
 public struct DockerMount: Decodable, Sendable {
+    public let Name: String?
     public let Source: String
     public let Destination: String
     public let RW: Bool

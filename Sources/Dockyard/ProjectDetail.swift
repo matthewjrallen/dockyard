@@ -100,7 +100,8 @@ struct ProjectDetail: View {
         switch model.detailTab {
         case .overview: OverviewPanel(model: model, project: current)
         case .database: BackupsPanel(model: model, project: project)
-        case .configuration: ConfigurationPanel(model: model, project: current)
+        case .configuration: EnvironmentEditor(model: model, project: current)
+        case .diagnostics: DiagnosticsPanel(model: model, project: current)
         case .logs: LogsPanel(model: model, project: current)
         case .wordpress: WordPressPanel(model: model, project: current)
         }
@@ -132,10 +133,38 @@ struct OverviewPanel: View {
     @State private var php = ""
     @State private var node = ""
     @State private var engine = ""
-    @State private var xdebug = ""
+    @State private var xdebug = EnvironmentService.XdebugState.unavailable
+    @AppStorage("environmentVSCodeOffer") private var offerVSCode = true
 
     var body: some View {
         Form {
+            Section("Environment actions") {
+                HStack {
+                    Button("Change PHP Version…") { model.detailTab = .configuration }
+                    Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(model.busy[project.id] != nil)
+                    Button("Open in VS Code") { openVSCode() }
+                    Button("Edit Configuration") { model.detailTab = .configuration }
+                    Button("Run Diagnostics") {
+                        model.detailTab = .diagnostics
+                        Task { await model.diagnose(project) }
+                    }
+                }
+                LabeledContent("Runtime Xdebug") {
+                    Text(xdebug.rawValue)
+                    if [.enabled, .disabled].contains(xdebug) {
+                        Button(xdebug == .enabled ? "Disable" : "Enable") {
+                            Task { if let updated = await model.changeXdebug(xdebug != .enabled, project: project) { xdebug = updated } }
+                        }.disabled(model.busy[project.id] != nil)
+                    }
+                }.help("Leaving Xdebug enabled can affect application performance.")
+                if offerVSCode {
+                    Button("Set Up VS Code Debugging…") { configureVSCode() }
+                }
+                if let report = model.environmentReports[project.id] {
+                    LabeledContent("Last diagnostics", value: report.summary + " · " + report.date.formatted(date: .abbreviated, time: .shortened))
+                    if let size = report.diskUsage { LabeledContent("Project files scanned", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
+                }
+            }
             Section("Project") {
                 InfoField(label: "Project root", value: project.root.path)
                 InfoField(label: "Document root", value: project.documentRoot.isEmpty ? "." : project.documentRoot)
@@ -154,7 +183,6 @@ struct OverviewPanel: View {
                     InfoField(label: "PHP", value: php)
                     InfoField(label: "Node.js", value: node)
                     InfoField(label: "Database client", value: engine)
-                    InfoField(label: "PHP CLI Xdebug", value: xdebug)
                 }
             }
             if !project.databaseConnection.isEmpty {
@@ -170,16 +198,54 @@ struct OverviewPanel: View {
         .task(id: project.status) { await runtime() }
     }
 
+    private func openVSCode() {
+        Task {
+            do { try await Desktop.visualStudioCode(project.root) } catch { model.show(error) }
+        }
+    }
+
+    private func configureVSCode() {
+        Task {
+            await model.withOperation([project], name: "Configure VS Code Debugging") {
+                try await model.record(project, name: "Configure VS Code Debugging", command: "Create local launch.json") {
+                    guard let cli = model.cli else { throw DockyardError("DDEV is unavailable.") }
+                    let endpoint = try await cli.docker.requireLocal()
+                    _ = try await cli.verify(project, endpoint: endpoint)
+                    let directory = project.root.appending(path: ".vscode", directoryHint: .isDirectory)
+                    let file = directory.appending(path: "launch.json")
+                    guard directory.resolvingSymlinksInPath().path == directory.path else {
+                        throw DockyardError("The VS Code directory is redirected.")
+                    }
+                    if FileManager.default.fileExists(atPath: file.path) {
+                        let content = try EnvironmentFiles.read(file)
+                        let compatible = String(decoding: content, as: UTF8.self).contains("/var/www/html")
+                        model.notice = Notice(title: compatible ? "Existing DDEV debug mapping found" : "VS Code launch configuration already exists",
+                                              detail: "Review the PHP Debug adapter, port 9003 and /var/www/html path mapping in VS Code.", file: file)
+                        return
+                    }
+                    guard model.confirmEnvironment("Create a VS Code PHP debug configuration?",
+                                                   detail: "Dockyard will create .vscode/launch.json with the DDEV path mapping and port 9003.", button: "Create Configuration") else { return }
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let data = Data(#"""
+                    {"version":"0.2.0","configurations":[{"name":"Listen for DDEV Xdebug","type":"php","request":"launch","port":9003,"pathMappings":{"/var/www/html":"${workspaceFolder}"}}]}
+                    """#.utf8)
+                    try data.write(to: file, options: .withoutOverwriting)
+                    model.notice = Notice(title: "VS Code debug configuration created", detail: "Use VS Code’s PHP Debug extension to listen for Xdebug.", file: file)
+                }
+            }
+        }
+    }
+
     private func runtime() async {
-        guard project.status == .running, let docker = model.docker else { return }
+        guard project.status == .running, let docker = model.docker, let cli = model.cli else { xdebug = .stopped; return }
         guard let endpoint = try? await docker.requireLocal(),
               let web = try? await docker.service("web", project: project, endpoint: endpoint) else { return }
         async let p = docker.run(["exec", web.Id, "php", "-r", "echo PHP_VERSION;"], on: endpoint)
         async let n = docker.run(["exec", web.Id, "node", "--version"], on: endpoint)
-        async let x = docker.run(["exec", web.Id, "php", "-r", "echo extension_loaded('xdebug') ? 'Loaded' : 'Disabled';"], on: endpoint)
+        async let x = EnvironmentService(cli).setXdebug(nil, project: project)
         php = (try? await p) ?? ""
         node = (try? await n.trimmingCharacters(in: .whitespacesAndNewlines)) ?? ""
-        xdebug = (try? await x) ?? ""
+        xdebug = (try? await x) ?? .unavailable
         if let db = try? await docker.service("db", project: project, endpoint: endpoint) {
             let tool = project.databaseType == "postgres" ? "psql" : project.databaseType == "mariadb" ? "mariadb" : "mysql"
             engine = (try? await docker.run(["exec", db.Id, tool, "--version"], on: endpoint)
@@ -188,12 +254,12 @@ struct OverviewPanel: View {
     }
 }
 
-struct ConfigurationPanel: View {
+struct RawConfigurationPanel: View {
     let model: WorkspaceModel
     let project: Project
     @State private var documents: [ConfigDocument] = []
     @State private var file: URL?
-    @State private var raw = false
+    @State private var search = ""
     @State private var error: String?
 
     var body: some View {
@@ -201,14 +267,17 @@ struct ConfigurationPanel: View {
             HStack {
                 Picker("File", selection: $file) {
                     ForEach(documents) { Text($0.url.lastPathComponent).tag(Optional($0.url)) }
-                }.frame(maxWidth: 320)
-                Spacer()
-                Toggle("Raw YAML", isOn: $raw)
+                }.frame(maxWidth: 275)
+                TextField("Find lines", text: $search).accessibilityLabel("Search configuration")
+                Button("Reload") { Task { await load() } }
                 if let document = documents.first(where: { $0.url == file }) {
                     Menu {
                         Button("Copy Configuration") { Desktop.copy(document.yaml) }
                         Button("Reveal in Finder") { Desktop.reveal(document.url) }
-                        Button("Open in Editor") {
+                        Button("Open in VS Code") {
+                            Task { do { try await Desktop.visualStudioCode(document.url) } catch { model.show(error) } }
+                        }
+                        Button("Open in Preferred Editor") {
                             Task { do { try await Desktop.editor(document.url) } catch { model.show(error) } }
                         }
                     } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Configuration Actions") }.fixedSize()
@@ -216,42 +285,30 @@ struct ConfigurationPanel: View {
             }.padding([.horizontal, .top], 21)
             if let error {
                 ContentUnavailableView("Configuration unavailable", systemImage: "doc.badge.ellipsis", description: Text(error))
-            } else if let document = documents.first(where: { $0.url == file }), raw || document.url != project.config {
+            } else if let document = documents.first(where: { $0.url == file }) {
                 ScrollView([.horizontal, .vertical]) {
                     Text(highlight(document.yaml)).font(.system(.callout, design: .monospaced))
                         .textSelection(.enabled).padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 }.background(Color.panel, in: RoundedRectangle(cornerRadius: 9)).padding([.horizontal, .bottom], 21)
-            } else {
-                Form {
-                    Section("Effective settings") {
-                        InfoField(label: "Project name", value: project.name)
-                        InfoField(label: "Type", value: project.type)
-                        InfoField(label: "Document root", value: project.documentRoot.isEmpty ? "." : project.documentRoot)
-                        InfoField(label: "PHP", value: project.php)
-                        InfoField(label: "Web server", value: project.webserver)
-                        InfoField(label: "Database", value: project.databaseLabel)
-                        InfoField(label: "Hostnames", value: project.hostnames.joined(separator: ", "))
-                        InfoField(label: "Node.js", value: project.node)
-                        InfoField(label: "Xdebug on startup", value: project.xdebug == "1" ? "Enabled" : project.xdebug == "0" ? "Disabled" : project.xdebug)
-                    }
-                    Section("Configuration files") {
-                        ForEach(documents) { document in
-                            Button(document.url.lastPathComponent) { file = document.url; raw = true }.buttonStyle(.link)
-                        }
-                    }
-                }.formStyle(.grouped)
             }
-        }.task {
-            do {
-                documents = try await Task.detached(priority: .utility) { try ConfigDocument.load(project) }.value
-                file = documents.first?.url
-            } catch { self.error = error.localizedDescription }
-        }
+        }.task { await load() }
+    }
+
+    private func load() async {
+        do {
+            documents = try await Task.detached(priority: .utility) { try ConfigDocument.load(project) }.value
+            if !documents.contains(where: { $0.url == file }) { file = documents.first?.url }
+            error = nil
+        } catch { self.error = error.localizedDescription }
     }
 
     private func highlight(_ source: String) -> AttributedString {
         var output = AttributedString()
-        for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
+        for (index, line) in source.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            if !search.isEmpty && !line.localizedCaseInsensitiveContains(search) { continue }
+            var number = AttributedString(String(format: "%4d  ", index + 1))
+            number.foregroundColor = .secondary
+            output.append(number)
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("#") {
                 var part = AttributedString(String(line))

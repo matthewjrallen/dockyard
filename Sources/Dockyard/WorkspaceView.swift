@@ -98,6 +98,10 @@ struct WorkspaceView: View {
                     Task { await model.refresh(redetect: true, report: true) }
                 } label: { Label("Refresh Projects", systemImage: "arrow.clockwise") }
                     .disabled(model.refreshing)
+                if let project = model.selectedProject {
+                    Button { Task { await model.openDatabase(project) } } label: { Label("Open Database", systemImage: "cylinder") }
+                        .disabled(model.busy[project.id] != nil || !model.dependencies.ready)
+                }
                 Menu {
                     Button("Start All Available Projects…") { confirmation = .start }
                         .disabled(!model.projects.contains { $0.status == .stopped })
@@ -138,6 +142,7 @@ struct WorkspaceView: View {
             case .export(let project): ExportSheet(model: model, project: project)
             case .importDump(let project, let file): ImportSheet(model: model, project: project, initialFile: file)
             case .backupAll: BatchBackupSheet(model: model)
+            case .databaseMigration(let project): DatabaseMigrationView(model: model, project: project)
             case .newProject: ProjectWizard(model: model)
             case .migration(let project, let source): ReplaceSheet(model: model, project: project, migrationSource: source)
             case .replace(let project): ReplaceSheet(model: model, project: project)
@@ -444,6 +449,7 @@ struct ProjectActions: View {
         Button("Restart") { operate(.restart) }.disabled(busy || project.status != .running)
         Divider()
         Button("Open Website") { open(project.primaryURL) }.disabled(project.primaryURL == nil)
+        Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(busy)
         Button("Open Mailpit") { open(project.mailpit) }.disabled(project.mailpit == nil || project.status != .running)
         Button("Open in Editor") { Task { do { try await Desktop.editor(project.root) } catch { model.show(error) } } }
         Button("Reveal in Finder") { Desktop.reveal(project.root) }

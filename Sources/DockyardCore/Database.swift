@@ -143,7 +143,7 @@ public struct Database: Sendable {
         return current
     }
 
-    public func export(_ project: Project, database: String, destination: URL, endpoint: LocalDockerEndpoint? = nil) async throws -> Int64 {
+    public func export(_ project: Project, database: String, destination: URL, endpoint: LocalDockerEndpoint? = nil, skipHooks: Bool = false) async throws -> Int64 {
         try Self.validateName(database)
         guard let format = SQLFormat.detect(destination) else { throw DockyardError("Choose an .sql or .sql.gz destination.") }
         let local: LocalDockerEndpoint
@@ -152,8 +152,9 @@ public struct Database: Sendable {
         let stage = try BackupFiles.stage(near: destination)
         defer { try? FileManager.default.removeItem(at: stage) }
         let temp = stage.appending(path: "export." + format.rawValue)
+        let flags = skipHooks ? ["--skip-hooks"] : []
         // Older and current DDEV versions infer compression from this suffix.
-        _ = try await ddev.runner.checked(ddev.command(Self.exportArguments(file: temp, database: database), root: project.root,
+        _ = try await ddev.runner.checked(ddev.command(flags + Self.exportArguments(file: temp, database: database), root: project.root,
                                                        endpoint: local, timeout: nil, sensitive: true))
         let size = try BackupFiles.size(temp)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temp.path)

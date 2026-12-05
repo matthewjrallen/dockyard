@@ -5,6 +5,8 @@ Your local development, under control.
 
 Dockyard is a native SwiftUI workspace for existing DDEV projects on macOS 15 and later. It uses your local DDEV and Docker installations and the WP-CLI bundled in DDEV’s web container. Its built-in terminal uses libghostty’s PTY backend.
 
+Dockyard 1.2 adds a native Environment Manager for existing DDEV projects. Review configuration edits, switch PHP, control Xdebug, reuse environment presets, open the database in an installed client, and run project diagnostics. [Environment Manager guide](ENVIRONMENT.md)
+
 ## Open Dockyard
 
 1. Install and start a supported [Docker provider](https://docs.ddev.com/en/stable/users/install/docker-installation/), then [install DDEV](https://docs.ddev.com/en/stable/users/install/ddev-installation/).

@@ -208,6 +208,18 @@ public struct WordPress: Sendable {
         throw DockyardError("WordPress core could not be found in the web container.", detail: "Check the DDEV document root and that the WordPress files are mounted.")
     }
 
+    public func verifyEnvironment(_ project: Project, endpoint: LocalDockerEndpoint? = nil) async throws {
+        _ = try await session(project, endpoint: endpoint).wp(["core", "is-installed"])
+    }
+
+    public func environmentDebugSetting(_ project: Project) async throws -> String {
+        try await session(project).wp(["config", "get", "WP_DEBUG", "--type=constant"])
+    }
+
+    public func verifyCoreIntegrity(_ project: Project) async throws {
+        _ = try await session(project).wp(["core", "verify-checksums"], timeout: 90)
+    }
+
     public func details(_ project: Project) async throws -> WPDetails {
         let session = try await session(project)
         let code = #"global $wpdb, $wp_version; echo json_encode(['version'=>$wp_version,'site'=>site_url(),'home'=>home_url(),'admin'=>admin_url(),'theme'=>get_stylesheet(),'prefix'=>$wpdb->base_prefix,'multisite'=>is_multisite()], JSON_THROW_ON_ERROR);"#

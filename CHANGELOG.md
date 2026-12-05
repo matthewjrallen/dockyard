@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Edit existing DDEV projects with native General, PHP, Web Server, Database, Node.js and Advanced configuration controls.
+- Review drafts, restart the selected project on request, recover previous Dockyard settings and reuse New Project Wizard presets on existing projects.
+- View runtime PHP and Xdebug status, toggle Xdebug, configure VS Code debugging and open the local database in supported DDEV clients.
+- Run project diagnostics with optional file, network and WordPress integrity checks.
+- Prepare selected MySQL and MariaDB upgrades with a verified SQL export, protected configuration backup and exact project volume confirmation.
+
 ## 1.1.0
 
 - Create DDEV projects with the native New Project Wizard. Start with an empty folder, existing files, a reviewed ZIP archive or a Git clone.

@@ -49,3 +49,19 @@ The original image was produced with the built-in ImageGen tool and is saved as 
 ## New Project Wizard checks
 
 Run `./Tests/Integration/wizard.sh --disposable-engine` with an empty local Docker engine. The test uses a separate DDEV registry and uniquely named projects to check PHP, static sites, existing files, and WordPress under the project root and a public docroot. The temporary projects are removed after testing. The standard unit suite also exercises ZIP validation, path containment, version and capability checks, Git argument validation and preset storage.
+
+## Environment Manager checks
+
+Use a local Docker socket and installed DDEV for the stopped-project configuration test. Its temporary DDEV registry and project use no running project containers.
+
+```sh
+./Tests/Integration/environment.sh --configuration-only
+```
+
+The separate runtime test requires a disposable local Docker engine with no existing containers. It starts, modifies and removes a uniquely named fixture.
+
+```sh
+./Tests/Integration/environment.sh --disposable-engine
+```
+
+Use [Environment Manager](ENVIRONMENT.md) for migration recovery steps and the checks that still require a running fixture.

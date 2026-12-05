@@ -218,6 +218,7 @@ struct SettingsView: View {
             general.tabItem { Label("General", systemImage: "gearshape") }
             integrations.tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
             CreationSettings().tabItem { Label("Project Creation", systemImage: "folder.badge.plus") }
+            EnvironmentSettings().tabItem { Label("Environment", systemImage: "slider.horizontal.3") }
             database.tabItem { Label("Database", systemImage: "cylinder") }
             TerminalSettings().tabItem { Label("Terminal", systemImage: "terminal") }
             resources.tabItem { Label("Resources", systemImage: "gauge.with.dots.needle.50percent") }
@@ -251,6 +252,7 @@ struct SettingsView: View {
                 Button("Detect Dependencies") { Task { await model.refresh(redetect: true, report: true) } }.disabled(model.refreshing)
             }
             Section("Applications") {
+                DatabaseApplicationSetting()
                 location("Browser", path: $browser, fallback: "System default", app: true)
                 location("Code editor", path: $editor, fallback: "Visual Studio Code", app: true)
                 location("Terminal", path: $terminal, fallback: "Terminal", app: true)
