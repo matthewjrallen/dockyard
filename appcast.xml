@@ -1,11 +1,25 @@
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?><!-- sparkle-sign-warning:
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
 --><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>Dockyard</title>
         <description>Stable Dockyard updates</description>
+        <item>
+            <title>1.3.1</title>
+            <pubDate>Sat, 05 Dec 2026 18:38:02 +0000</pubDate>
+            <link>https://github.com/matthewjrallen/dockyard</link>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>6</sparkle:version>
+            <sparkle:shortVersionString>1.3.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">
+- Offer Dockyard updates through the Sparkle Pre-release channel using the existing update key. The GitHub pre-release also includes a universal DMG for manual installation.
+
+</description>
+            <enclosure url="https://github.com/matthewjrallen/dockyard/releases/download/v1.3.1/Dockyard-1.3.1.zip" length="18293017" type="application/octet-stream" sparkle:edSignature="TvYMC9iysqE8b7+cO81fr4hk3ubkhBnpQ4J/N0bPey83IufjGnCnZh7waI8swcmYfkycK1wxZZgPhlIQDXeSCA=="></enclosure>
+        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: BB+KRh+kGP8zoOTm4GBC4CRQ4FUGd1qrEBiXR01Rrp+ScsBTkXfPWU1FJl+KuUbRTOusp/EPHPFVZSCGsxMEDg==
-length: 505
+edSignature: aO3zSTIxZ4cQ5vyReDGx35OMSGFI/tdc66qAIfQJMCwOHw6g4+94avpBPrSw6vU7vjeWD7PQXTRVHrpzzhueAw==
+length: 1486
 -->
