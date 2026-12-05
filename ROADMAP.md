@@ -10,7 +10,7 @@
 - The Environment Manager shows DDEV’s processed configuration. The workspace table supplies a quick summary for stopped projects.
 - Pinned Ghostty’s foreground PID API is unavailable. With close confirmation enabled, Dockyard prompts before closing any live tab.
 - Website icons use local files. For a stopped WordPress project, the configured Site Icon is available through locally rendered HTML when present. Live WordPress metadata is available while the project runs.
-- GitHub Pages serves the signed Stable and Pre-release appcast. Completed updates debut as signed pre-releases. Stable promotion requires explicit approval after release qualification.
+- GitHub Pages serves the signed Stable and Pre-release appcast. Current GitHub pre-releases require manual installation and leave the appcast unchanged.
 
 ## New Project Wizard compatibility
 

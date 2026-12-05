@@ -1,0 +1,64 @@
+name: Publish Dockyard Download
+
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+    paths: ['.github/workflows/download.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (for example v1.2.1)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dockyard-download-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REQUESTED_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'v1.2.1' }}
+    steps:
+      - name: Check release tag
+        id: release
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTED_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$REQUESTED_TAG" --silent
+          echo "tag=$REQUESTED_TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
+      - name: Verify and package
+        run: |
+          set -euo pipefail
+          version=${REQUESTED_TAG#v}
+          [[ "$version" == "$(awk '$1 == "MARKETING_VERSION" {print $3}' Config/Release.xcconfig)" ]]
+          scripts/test.sh
+          scripts/test-release.sh
+          scripts/build.sh universal
+          scripts/package.sh
+          (cd dist && shasum -a 256 -c "Dockyard-$version-checksums.txt")
+      - name: Publish manual-download pre-release
+        run: |
+          set -euo pipefail
+          version=${REQUESTED_TAG#v}
+          if gh release view "$REQUESTED_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $REQUESTED_TAG already exists."
+            exit 0
+          fi
+          notes="$RUNNER_TEMP/dockyard-release.md"
+          awk -v version="$version" '/^## / { if (found) exit; if ($2 == version || $2 == "[" version "]") { found=1; next } } found' CHANGELOG.md > "$notes"
+          test -s "$notes"
+          printf '\nThis manual-download build is ad hoc signed and has not been notarised by Apple. Install from the DMG.\n' >> "$notes"
+          gh release create "$REQUESTED_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --prerelease --latest=false --title "Dockyard $version" --notes-file "$notes" \
+            "dist/Dockyard-$version.dmg" "dist/Dockyard-$version.zip" "dist/Dockyard-$version-checksums.txt"

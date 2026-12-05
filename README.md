@@ -33,7 +33,7 @@ The wizard can install a new WordPress site, reuse existing website files, or im
 
 Use **Settings → Appearance** to choose a colour theme and Light, Dark or Match System. Dockyard displays local Apple Touch Icons, WordPress Site Icons and favicons when available. Control individual project icons from the project context menu.
 
-Use **Settings → Updates → Update Channel** to opt into Pre-release. Stable is the default. Completed versions are published as signed GitHub pre-releases. An explicitly approved promotion makes the same build available to Stable. [GitHub Releases](https://github.com/matthewjrallen/dockyard/releases) · [Release process](RELEASING.md)
+Use **Settings → Updates → Update Channel** to opt into Pre-release. Stable is the default. Current GitHub pre-releases are manual downloads. Install them from GitHub Releases. [GitHub Releases](https://github.com/matthewjrallen/dockyard/releases) · [Release process](RELEASING.md)
 
 ## Database behaviour
 

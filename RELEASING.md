@@ -1,5 +1,13 @@
 # Release Dockyard
 
+## GitHub downloads
+
+Dockyard publishes a universal DMG, ZIP and checksums as a GitHub pre-release. The app is ad hoc signed and distributed without Apple notarisation. Install manually from GitHub Releases. macOS may ask you to approve the app in Privacy & Security on first launch.
+
+Update the marketing version and build in `Config/Release.xcconfig`, update the changelog, and push the tested release commit to main. Push a semantic version tag such as `v1.2.2`. **Publish Dockyard Download** builds the tagged commit and publishes the release after checking its tests, package and checksums. You can also dispatch it manually from main, supplying an existing tag. The workflow uses GitHub's built-in token.
+
+GitHub-only releases are not added to the Sparkle appcast. The following section applies only to the separate, manually dispatched signed Sparkle workflow.
+
 ## Update channels
 
 Dockyard uses Sparkle 2.10.1, the bundle identifier `io.github.matthewjrallen.dockyard` and the public EdDSA key in [Config/Info.plist](Config/Info.plist). GitHub Pages serves the [signed appcast](https://matthewallen.me/dockyard/appcast.xml) from the root of `gh-pages`. GitHub Releases hosts the DMG, Sparkle ZIP, checksums and detached Sparkle archive signature.
@@ -12,14 +20,14 @@ The older Dockyard previews that lack a configured feed require one manual insta
 
 1. Run the relevant checks in [BUILD.md](BUILD.md). Update `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in [Config/Release.xcconfig](Config/Release.xcconfig), the changelog and any affected documentation. Both the version and build must increase across Stable and Pre-release. The 1.2.0 preview used build 3.
 2. Commit the tested update and push it through the normal GitHub branch or pull request workflow. Confirm the verification workflow passed and the release commit is on `main`.
-3. Create and push the new semantic tag for that commit. A regular push to `main` runs verification. Only a release tag or explicit Actions dispatch starts publication.
+3. Create and push the new semantic tag for that commit. An explicit Actions dispatch starts signed publication.
 
 ```sh
 git tag v1.2.1 <verified-main-commit>
 git push origin refs/tags/v1.2.1
 ```
 
-**Publish Dockyard** checks out the pushed tag, runs the unit, release validation, Sparkle and terminal checks, builds a universal app, signs with Developer ID and notarises the app and DMG. It generates the ZIP signature and signed appcast with Sparkle’s official tools. The job verifies the ZIP against the pinned key, validates both architectures and notarisation, and uploads the assets to a GitHub pre-release draft. It compares the draft assets against the signed originals before publishing the release as a pre-release. It fetches and verifies every public asset before writing to `gh-pages`. The final step verifies that Pages serves those exact signed appcast bytes.
+**Publish Signed Sparkle Update** checks out the pushed tag, runs the unit, release validation, Sparkle and terminal checks, builds a universal app, signs with Developer ID and notarises the app and DMG. It generates the ZIP signature and signed appcast with Sparkle’s official tools. The job verifies the ZIP against the pinned key, validates both architectures and notarisation, and uploads the assets to a GitHub pre-release draft. It compares the draft assets against the signed originals before publishing the release as a pre-release. It fetches and verifies every public asset before writing to `gh-pages`. The final step verifies that Pages serves those exact signed appcast bytes.
 
 For a dry run, use `./scripts/release.sh 1.2.1 --build 4 --dry-run`. Omitting the action prepares signed assets in `dist/Dockyard-1.2.1`. Use a separate test key and feed for staging. From an authenticated and configured release Mac, check out the pushed tag and run `./scripts/release.sh 1.2.1 --publish`. Actions uses the same script.
 

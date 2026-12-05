@@ -1,10 +1,6 @@
-name: Publish Dockyard
+name: Publish Signed Sparkle Update
 
 on:
-  push:
-    tags: ['v*']
-  release:
-    types: [edited, released]
   workflow_dispatch:
     inputs:
       action:

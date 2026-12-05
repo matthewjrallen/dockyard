@@ -4,6 +4,6 @@ Keep Dockyard native to macOS. Reuse the existing project, operation, terminal a
 
 ## Release policy
 
-Whenever a requested Dockyard application update has been completed and successfully tested, prepare the appropriate version, update the changelog, commit and push the changes to GitHub, publish a signed GitHub pre-release using the existing release infrastructure, update the GitHub Pages Sparkle appcast, and verify the published update. Do not wait for separate publication instructions. Never automatically promote a pre-release to stable. Do not publish if required tests, signing or release verification fail.
+Whenever a Dockyard update has passed validation, commit and push it to GitHub and tag the release commit on main. The tag starts the GitHub Releases workflow. Publish a manual-download pre-release without Apple Developer ID or notarisation. Keep the release marked as a pre-release unless explicitly approved otherwise.
 
-Follow [RELEASING.md](RELEASING.md). Push a new semantic version tag once the release commit has passed validation on the appropriate branch and is on `main`. The tag starts publication. Keep the existing bundle identifier, signing identity, Sparkle key and appcast URL. Use a new version and build for changes to a published binary.
+Follow [RELEASING.md](RELEASING.md). Keep the bundle identifier, existing Sparkle key and appcast URL. Manual-download releases do not update the Sparkle appcast. Use a new version and build for changes to a published binary.
