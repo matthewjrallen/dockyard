@@ -14,7 +14,7 @@ func disposableWordPressExport() async throws {
     try #require(base.lastPathComponent.hasPrefix("dockyard-integration."))
     try #require(base == target.deletingLastPathComponent())
     try #require(base.path == output.deletingLastPathComponent().resolvingSymlinksInPath().path)
-    let runner = ProcessRunner()
+    let runner = FixtureDiagnostics()
     let docker = Docker(executable: try #require(Executables.find("docker")), runner: runner)
     let cli = DDEV(executable: try #require(Executables.find("ddev")), docker: docker, runner: runner)
     let endpoint = try await docker.requireLocal()
@@ -32,4 +32,16 @@ func disposableWordPressExport() async throws {
     #expect(dump.bytes > 0)
     #expect(dump.preserved && dump.skipped.contains("dockyard_outside_prefix"))
     try await Database(ddev: cli).importDump(output, project: into, database: "db", permitStart: false, backup: nil)
+}
+
+private struct FixtureDiagnostics: CommandRunning {
+    func run(_ command: Command) async throws -> CommandResult {
+        let result = try await ProcessRunner().run(command)
+        if result.exitCode != 0 {
+            let recognized = command.arguments.filter { ["inspect", "wp", "getent", "cat", "help", "eval", "search-replace", "mariadb-dump", "export-db", "import-db"].contains($0) }
+            print("Disposable fixture command failed: " + recognized.joined(separator: " ") + " (" + String(result.exitCode) + ")")
+            print(Redactor.clean(result.stderr))
+        }
+        return result
+    }
 }

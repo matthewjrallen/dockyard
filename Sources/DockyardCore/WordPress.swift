@@ -103,7 +103,6 @@ private struct WPSession {
     let project: Project
     let endpoint: LocalDockerEndpoint
     let web: String
-    let database: String
     let path: String
     let projectDirectory: String
     let ddev: DDEV
@@ -202,7 +201,7 @@ public struct WordPress: Sendable {
             let result = try await ddev.runner.run(Command(ddev.docker.executable, ["exec", web.Id, "test", "-f", path + "/wp-load.php"],
                                                            environment: local.environment, timeout: 8, sensitive: true))
             if result.exitCode == 0 {
-                return WPSession(project: verified, endpoint: local, web: web.Id, database: db.Id, path: path,
+                return WPSession(project: verified, endpoint: local, web: web.Id, path: path,
                                  projectDirectory: base, ddev: ddev)
             }
         }
@@ -341,8 +340,8 @@ public struct WordPress: Sendable {
                 let native = staging.appending(path: "preserved.sql")
                 try BackupFiles.emptyFile(native)
                 let tool = session.project.databaseType.lowercased() == "mariadb" ? "mariadb-dump" : "mysqldump"
-                _ = try await session.docker(["exec", "-e", "MYSQL_PWD=db", session.database, tool, "--user=db",
-                                              "--single-transaction", "--skip-lock-tables", "--skip-triggers", "--no-tablespaces",
+                _ = try await session.exec([tool, "--no-defaults", "--host=db", "--protocol=TCP", "--user=db", "--password=db",
+                                            "--single-transaction", "--skip-lock-tables", "--skip-triggers", "--no-tablespaces",
                                               "db"] + targets.unchanged.map(\.name), to: native)
                 try Self.verifyTables(native, expected: targets.unchanged)
                 try output.write(contentsOf: Data("\n".utf8))
