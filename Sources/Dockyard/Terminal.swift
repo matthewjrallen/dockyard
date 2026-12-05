@@ -316,14 +316,9 @@ struct TerminalDeck: View {
         opening = true
         Task {
             defer { opening = false }
-            if kind == .local {
-                do { terminals.add(try await terminals.prepare(kind, project: project, cli: model.cli, service: service, allowStart: false)) }
-                catch { model.show(error) }
-            } else {
-                await model.withOperation([project], name: "Opening terminal", status: allowStart ? .starting : nil) {
-                    terminals.add(try await terminals.prepare(kind, project: project, cli: model.cli, service: service, allowStart: allowStart))
-                    if allowStart { _ = try? await model.details(project) }
-                }
+            await model.withOperation([project], name: "Opening terminal", status: allowStart ? .starting : nil) {
+                terminals.add(try await terminals.prepare(kind, project: project, cli: model.cli, service: service, allowStart: allowStart))
+                if allowStart { _ = try? await model.details(project) }
             }
         }
     }

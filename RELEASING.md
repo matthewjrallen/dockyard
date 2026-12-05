@@ -6,7 +6,7 @@ Dockyard publishes a universal DMG, ZIP and checksums as a GitHub pre-release. T
 
 Update the marketing version and build in `Config/Release.xcconfig`, update the changelog, and push the tested release commit to main. Push a semantic version tag such as `v1.2.2`. **Publish Dockyard Download** builds the tagged commit and publishes the release after checking its tests, package and checksums. You can also dispatch it manually from main, supplying an existing tag. The workflow uses GitHub's built-in token.
 
-GitHub-only releases are not added to the Sparkle appcast. The following section applies only to the separate, manually dispatched signed Sparkle workflow.
+Dockyard 1.3.0 uses this manual-download workflow. Use the existing Sparkle channel fixture to verify channel selection and install deferral while preparing a manual release. GitHub-only releases are not added to the Sparkle appcast. The following section applies only to the separate, manually dispatched signed Sparkle workflow.
 
 ## Update channels
 

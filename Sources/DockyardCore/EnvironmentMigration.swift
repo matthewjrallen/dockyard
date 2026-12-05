@@ -50,7 +50,11 @@ public struct EnvironmentMigration: Sendable {
         guard Self.targets(from: snapshot.database, supported: capabilities.databases).contains(target) else {
             throw DockyardError("This database migration path is unavailable.")
         }
-        guard snapshot.customFiles.allSatisfy({ !$0.hasPrefix("docker-compose.") && !$0.hasPrefix("mysql/") && !$0.hasPrefix("postgres/") }),
+        let databaseDirectories = ["mysql", "postgres", "db-build"]
+        guard snapshot.customFiles.allSatisfy({ file in
+            !file.hasPrefix("docker-compose.") &&
+                !databaseDirectories.contains { file.hasPrefix($0 + "/") || file == $0 + " (symlink)" }
+        }),
               snapshot.sources["dbimage"] == nil, snapshot.sources["db_image"] == nil,
               !(snapshot.sources["database"] ?? []).contains(where: { $0 > Self.filename }) else {
             throw DockyardError("Custom database images, server configuration or Compose files require a manual migration.")

@@ -27,6 +27,7 @@ struct ExportSheet: View {
     let project: Project
     @Environment(\.dismiss) private var dismiss
     @State private var database = "db"
+    @State private var temporaryStart = false
     @State private var filename = ""
     @State private var format = PreferenceStore.format
     @State private var directory: URL?
@@ -40,6 +41,9 @@ struct ExportSheet: View {
                 LabeledContent("Destination") {
                     Text((directory ?? PreferenceStore.directory(for: project)).path).lineLimit(1).truncationMode(.middle)
                 }
+                if model.status(project) == .stopped {
+                    Toggle("Temporarily start this project", isOn: $temporaryStart)
+                }
                 Button("Choose Destination…") {
                     Task {
                         if let url = await Desktop.destination(filename, format: format, location: directory ?? PreferenceStore.directory(for: project)) {
@@ -48,13 +52,17 @@ struct ExportSheet: View {
                         }
                     }
                 }
-            }.formStyle(.grouped).frame(height: 230)
+            }.formStyle(.grouped).frame(height: model.status(project) == .stopped ? 270 : 230)
         } actions: {
             Button("Cancel", role: .cancel) { dismiss() }
             Button("Export") { submit() }.keyboardShortcut(.defaultAction)
-                .disabled(filename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || database.isEmpty || model.busy[project.id] != nil)
+                .disabled(filename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || database.isEmpty || model.busy[project.id] != nil
+                          || (model.status(project) == .stopped && !temporaryStart))
         }
-        .onAppear { filename = PreferenceStore.filename(project, database: database, format: format) }
+        .onAppear {
+            database = PreferenceStore.backupDatabase(for: project)
+            filename = PreferenceStore.filename(project, database: database, format: format)
+        }
         .onChange(of: format) { old, new in
             let suffix = "." + old.rawValue
             if filename.hasSuffix(suffix) { filename = String(filename.dropLast(suffix.count)) + "." + new.rawValue }
@@ -72,9 +80,11 @@ struct ExportSheet: View {
         Task {
             await model.withOperation([project], name: "Exporting database") {
                 let size = try await model.record(project, name: "Export database", command: "ddev export-db") {
-                    try await Database(ddev: cli).export(project, database: database, destination: output)
+                    try await Database(ddev: cli).backUp(project, database: database, to: output, temporarilyStart: temporaryStart)
                 }
+                _ = try? await model.details(project)
                 model.outputNotice(output, size: size)
+                CompanionController.shared.notifications.backupCompleted(project: project, file: output)
             }
         }
     }
@@ -153,6 +163,8 @@ struct BackupsPanel: View {
     @State private var rename: Backup?
     @State private var newName = ""
     @State private var removal: Backup?
+    @State private var settingDatabase = false
+    @State private var backupDatabase = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -166,6 +178,15 @@ struct BackupsPanel: View {
                 Menu {
                     Button("Choose Backup Folder…") { configure() }
                     Button("Use Default Backup Folder") { setDirectory(nil) }
+                    Button("Choose Backup Database…") {
+                        backupDatabase = PreferenceStore.backupDatabase(for: project)
+                        settingDatabase = true
+                    }
+                    Button("Use Default Backup Database") {
+                        var preferences = PreferenceStore.project(project.id)
+                        preferences.backupDatabase = nil
+                        PreferenceStore.set(preferences, project: project.id)
+                    }
                     Button("Refresh Backups") { Task { await load() } }
                 } label: { Image(systemName: "folder").accessibilityLabel("Backup Folder") }.fixedSize()
                 Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(model.busy[project.id] != nil || !model.dependencies.ready)
@@ -213,6 +234,18 @@ struct BackupsPanel: View {
             model.sheet = .importDump(project, url)
             return true
         }
+        .alert("Backup database", isPresented: $settingDatabase) {
+            TextField("Database name", text: $backupDatabase)
+            Button("Save") {
+                do {
+                    try Database.validateName(backupDatabase)
+                    var preferences = PreferenceStore.project(project.id)
+                    preferences.backupDatabase = backupDatabase
+                    PreferenceStore.set(preferences, project: project.id)
+                } catch { model.show(error) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Quick Backup and batch backups use this database for \(project.name).") }
         .alert("Rename backup", isPresented: Binding(get: { rename != nil }, set: { if !$0 { rename = nil } })) {
             TextField("Filename", text: $newName)
             Button("Rename") { if let rename { changeFile("Rename backup") { try BackupFiles.rename(rename, to: newName) } } }
@@ -270,7 +303,11 @@ struct BatchBackupSheet: View {
                         HStack { Text(project.name); Spacer(); StatusChip(status: project.status) }
                     }.toggleStyle(.checkbox)
                 }.frame(minHeight: 190, idealHeight: 245)
-                Toggle("Temporarily start selected stopped projects", isOn: $temporaryStart).padding(.horizontal, 14)
+                HStack {
+                    Toggle("Temporarily start selected stopped projects", isOn: $temporaryStart)
+                    Spacer()
+                    Button("Select All") { ids = Set(eligible.map(\.id)) }
+                }.padding(.horizontal, 14)
                 Text("Dockyard returns projects it starts to their previous stopped state.").font(.caption).foregroundStyle(.secondary)
                     .padding([.horizontal, .bottom], 14)
             }
@@ -284,32 +321,10 @@ struct BatchBackupSheet: View {
     }
 
     private func submit() {
-        guard let cli = model.cli else { return }
         let targets = choice
         let canStart = temporaryStart
         dismiss()
-        Task {
-            await model.withOperation(targets, name: "Backing up projects") {
-                let database = Database(ddev: cli)
-                var completed: [String] = []
-                var failures: [String] = []
-                for project in targets {
-                    let format = PreferenceStore.format
-                    let directory = PreferenceStore.directory(for: project)
-                    let url = directory.appending(path: PreferenceStore.filename(project, format: format))
-                    do {
-                        _ = try await model.record(project, name: "Back up database", command: "ddev export-db") {
-                            try await database.backUp(project, to: url, temporarilyStart: canStart)
-                        }
-                        completed.append(project.name)
-                    } catch { failures.append(project.name + "  " + error.localizedDescription) }
-                    _ = try? await model.details(project)
-                }
-                let summary = completed.isEmpty ? "" : "Saved: " + completed.joined(separator: ", ")
-                model.notice = Notice(title: failures.isEmpty ? "Backups complete" : "Some backups failed",
-                                      detail: ([summary] + failures).filter { !$0.isEmpty }.joined(separator: "\n"))
-            }
-        }
+        Task { await model.backUp(targets, temporarilyStart: canStart) }
     }
 }
 

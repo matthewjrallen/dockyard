@@ -39,6 +39,7 @@ struct Dependencies {
     var docker: URL?
     var version = ""
     var context = ""
+    var dockerAddress = ""
     var engine = false
     var editor = false
     var reason = ""
@@ -50,6 +51,7 @@ struct Notice: Identifiable {
     var title: String
     var detail: String = ""
     var file: URL?
+    var activityID: UUID?
 }
 
 enum WorkflowSheet: Identifiable {
@@ -73,8 +75,11 @@ enum WorkflowSheet: Identifiable {
         didSet {
             guard selection != oldValue else { return }
             if case .project(let previous) = oldValue, !discardEnvironmentDraft(previous) { selection = oldValue; return }
-            if case .project(let id) = selection, UserDefaults.standard.object(forKey: "rememberSelection") as? Bool ?? true {
-                UserDefaults.standard.set(id, forKey: "lastProject")
+            if case .project(let id) = selection {
+                markAccessed(id)
+                if UserDefaults.standard.object(forKey: "rememberSelection") as? Bool ?? true {
+                    UserDefaults.standard.set(id, forKey: "lastProject")
+                }
             }
             detailTab = .overview
         }
@@ -104,8 +109,17 @@ enum WorkflowSheet: Identifiable {
     var statusOverrides: [String: ProjectStatus] = [:]
     var activity: [ActivityEntry] = []
     var backupRevision = 0
+    var focusedActivity: UUID?
+    var recentAccess = UserDefaults.standard.dictionary(forKey: "recentProjectAccess") as? [String: Date] ?? [:]
+    var workspaceVisible = false
+    var workspaceOpen = false
+    let resources = SharedDockerResources()
+    var lastProjectRefresh: Date?
+    var wordpressProjects = Set<String>()
+    private var mutationRevision = 0
     private var selectedOnce = false
     private var enriched: [String: Project] = [:]
+    private var loadingCompanionDetails = Set<String>()
     let icons: WorkspaceIcons
     private let runner: any CommandRunning
     let coordinator = CriticalOperations.shared
@@ -133,6 +147,16 @@ enum WorkflowSheet: Identifiable {
         dependencies.docker.map { Docker(executable: $0, runner: runner) }
     }
 
+    var runningCount: Int { CompanionProjects.runningCount(projects, overrides: statusOverrides) }
+
+    func markAccessed(_ id: String) {
+        recentAccess[id] = .now
+        if recentAccess.count > 200, let oldest = recentAccess.min(by: { $0.value < $1.value }) {
+            recentAccess.removeValue(forKey: oldest.key)
+        }
+        UserDefaults.standard.set(recentAccess, forKey: "recentProjectAccess")
+    }
+
     func show(_ error: any Error) {
         let localized = error as? LocalizedError
         notice = Notice(title: error.localizedDescription, detail: localized?.recoverySuggestion ?? "")
@@ -151,6 +175,7 @@ enum WorkflowSheet: Identifiable {
                 let endpoint = try await docker.requireLocal()
                 local = endpoint
                 discovered.context = endpoint.context
+                discovered.dockerAddress = endpoint.address
                 _ = try await docker.info(endpoint)
                 discovered.engine = true
             } catch {
@@ -171,13 +196,19 @@ enum WorkflowSheet: Identifiable {
                 discovered.version = result.split(whereSeparator: \.isWhitespace).last.map(String.init) ?? ""
             }
         }
+        if dependencies.dockerAddress != discovered.dockerAddress || (dependencies.engine && !discovered.engine) {
+            resources.invalidate()
+        }
         dependencies = discovered
     }
 
     func refresh(redetect: Bool = false, report: Bool = false) async {
         guard !refreshing, !coordinator.active else { return }
         refreshing = true
-        defer { refreshing = false; hasLoaded = true }
+        let revision = mutationRevision
+        defer { refreshing = false; hasLoaded = true; lastProjectRefresh = .now }
+        await resources.waitForSample()
+        guard !Task.isCancelled, !coordinator.active else { return }
         if redetect || !dependencies.ready { await detect() }
         activity = await log.entries()
         guard let cli, dependencies.ready else { return }
@@ -185,21 +216,29 @@ enum WorkflowSheet: Identifiable {
             let old = enriched
             let result = try await cli.list()
             let metadata = await Task.detached(priority: .utility) {
-                Dictionary(result.map { project in (project.id, ConfigDocument.summary(project)) }, uniquingKeysWith: { first, _ in first })
+                Dictionary(result.map { project in (project.id, (ConfigDocument.summary(project), project.isWordPress)) },
+                           uniquingKeysWith: { first, _ in first })
             }.value
+            guard revision == mutationRevision else { return }
             var updated: [Project] = []
             var ids = Set<String>()
             for var project in result where ids.insert(project.id).inserted {
-                if let config = metadata[project.id] {
+                if let (config, _) = metadata[project.id] {
                     project.php = config.php
                     project.databaseType = config.databaseType
                     project.databaseVersion = config.databaseVersion
                     if project.documentRoot.isEmpty { project.documentRoot = config.documentRoot }
                 }
-                if let detail = old[project.id] { project.fillConfiguredVersions(from: detail) }
+                if let detail = old[project.id] {
+                    project.fillConfiguredVersions(from: detail)
+                    if project.status == .running && detail.status == .running {
+                        project.mailpit = project.mailpit ?? detail.mailpit
+                    }
+                }
                 updated.append(project)
             }
             projects = updated
+            wordpressProjects = Set(metadata.compactMap { $0.value.1 ? $0.key : nil })
             icons.request(updated, ddev: cli)
             favourites = Set(updated.filter { PreferenceStore.project($0.id).favourite }.map(\.id))
             if !selectedOnce {
@@ -208,12 +247,14 @@ enum WorkflowSheet: Identifiable {
                    let id = UserDefaults.standard.string(forKey: "lastProject"), ids.contains(id) { selection = .project(id) }
             }
             selectedRows.formIntersection(ids)
-        } catch {
+        } catch is CancellationError {} catch {
+            if !redetect { await detect() }
             if projects.isEmpty || report { show(error) }
         }
     }
 
     func acceptCreated(_ project: Project) {
+        mutationRevision += 1
         enriched[project.id] = project
         projects.removeAll { $0.id == project.id }
         projects.append(project)
@@ -253,7 +294,15 @@ enum WorkflowSheet: Identifiable {
         return detail
     }
 
+    func loadCompanionDetails(_ project: Project) async {
+        guard dependencies.ready, status(project) == .running, busy[project.id] == nil,
+              enriched[project.id]?.status != .running, loadingCompanionDetails.insert(project.id).inserted else { return }
+        defer { loadingCompanionDetails.remove(project.id) }
+        _ = try? await details(project)
+    }
+
     func openInVSCode(_ project: Project) async {
+        markAccessed(project.id)
         do { try await ProjectQuickActions.openInEditor(project, open: Desktop.visualStudioCode) }
         catch { show(error) }
     }
@@ -263,14 +312,16 @@ enum WorkflowSheet: Identifiable {
             && [.running, .stopped, .unknown].contains(status(project))
     }
 
-    func openWebsite(_ project: Project, useDefaultBrowser: Bool = true) async {
+    func openWebsite(_ project: Project, useDefaultBrowser: Bool = true, confirmStartup: Bool = true) async {
         guard let cli, canOpenWebsite(project), openingWebsites.insert(project.id).inserted else { return }
         defer { openingWebsites.remove(project.id) }
+        markAccessed(project.id)
         do {
             try await ProjectQuickActions.openWebsite(project, confirmStart: {
-                confirmEnvironment("Start " + $0.name + "?", detail: "Dockyard will open its website once DDEV has started.", button: "Start and Open")
+                !confirmStartup || confirmEnvironment("Start " + $0.name + "?", detail: "Dockyard will open its website once DDEV has started.", button: "Start and Open")
             }, inspect: { try await details(project) }, start: {
                 let token = try coordinator.acquire([project.id])
+                mutationRevision += 1
                 busy[project.id] = "Start"
                 statusOverrides[project.id] = .starting
                 defer {
@@ -291,7 +342,7 @@ enum WorkflowSheet: Identifiable {
         }
     }
 
-    func perform(_ action: Lifecycle, on targets: [Project]) async {
+    func perform(_ action: Lifecycle, on targets: [Project], afterStart: ((Project) async -> Void)? = nil) async {
         guard let cli, !targets.isEmpty else { return }
         let name = action.rawValue.capitalized
         if action == .restart {
@@ -305,15 +356,41 @@ enum WorkflowSheet: Identifiable {
         await withOperation(targets, name: name, status: action.progress) {
             var failures: [String] = []
             for project in targets {
-                do { try await runLifecycle(action, project: project, cli: cli) }
+                var succeeded = false
+                do {
+                    try await runLifecycle(action, project: project, cli: cli, onlyIfStopped: action == .start && afterStart != nil)
+                    succeeded = true
+                }
                 catch { failures.append(project.name + "  " + error.localizedDescription) }
                 let latest = try? await details(project)
                 await diagnoseAfterLifecycle(action, project: latest ?? project)
+                if succeeded, action == .start, let afterStart {
+                    if let latest, latest.status == .running { await afterStart(latest) }
+                    else { failures.append(project.name + " did not report a running status after startup.") }
+                }
             }
             if !failures.isEmpty {
                 throw DockyardError("Some project operations failed.", detail: failures.joined(separator: "\n") + "\nSee Activity Log for command output.")
             }
         }
+    }
+
+    func globalLifecycle(_ action: Lifecycle) {
+        let targets = projects.filter { status($0) == (action == .start ? .stopped : .running) && busy[$0.id] == nil }
+        guard dependencies.ready, !targets.isEmpty else { return }
+        if action == .start {
+            let warning = targets.count > 1 ? "\n\nRunning multiple projects may use substantial CPU and memory." : ""
+            guard confirmEnvironment("Start \(targets.count) \(targets.count == 1 ? "project" : "projects")?", detail: warning.trimmingCharacters(in: .newlines),
+                                     button: "Start Projects") else { return }
+        } else {
+            let terminals = targets.filter { !terminalWarning($0).isEmpty }.map(\.name)
+            let warning = terminals.isEmpty ? "" : "\n\nOpen terminal sessions may be interrupted for " + terminals.joined(separator: ", ") + "."
+            if UserDefaults.standard.object(forKey: "confirmStopAll") as? Bool != false || !terminals.isEmpty {
+                guard confirmEnvironment("Stop \(targets.count) \(targets.count == 1 ? "running project" : "running projects")?",
+                                         detail: "Dockyard will stop the selected DDEV projects." + warning, button: "Stop Projects") else { return }
+            }
+        }
+        Task { await perform(action, on: targets) }
     }
 
     private func runLifecycle(_ action: Lifecycle, project: Project, cli: DDEV, onlyIfStopped: Bool = false) async throws {
@@ -344,6 +421,9 @@ enum WorkflowSheet: Identifiable {
         let ids = Set(targets.map(\.id))
         do {
             let token = try coordinator.acquire(ids)
+            mutationRevision += 1
+            let began = Date.now
+            let previousNotice = notice?.id
             for id in ids { busy[id] = name; statusOverrides[id] = status }
             defer {
                 for id in ids { busy.removeValue(forKey: id); statusOverrides.removeValue(forKey: id) }
@@ -351,6 +431,10 @@ enum WorkflowSheet: Identifiable {
             }
             do { try await work() } catch { show(error) }
             activity = await log.entries()
+            if notice?.id != previousNotice, notice?.file == nil {
+                let names = Set(targets.map(\.name))
+                notice?.activityID = activity.first { $0.status == .failed && $0.date >= began && names.contains($0.project) }?.id
+            }
             backupRevision += 1
         } catch { show(error) }
     }
@@ -373,6 +457,35 @@ enum WorkflowSheet: Identifiable {
     func outputNotice(_ url: URL, size: Int64, detail: String = "") {
         let info = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
         notice = Notice(title: "Database export complete", detail: [url.path, info, detail].filter { !$0.isEmpty }.joined(separator: "\n"), file: url)
+    }
+
+    func backUp(_ targets: [Project], temporarilyStart: Bool) async {
+        guard let cli, !targets.isEmpty else { return }
+        await withOperation(targets, name: targets.count == 1 ? "Backing up database" : "Backing up projects") {
+            let service = Database(ddev: cli)
+            var completed: [String] = []
+            var failures: [String] = []
+            for project in targets {
+                let database = PreferenceStore.backupDatabase(for: project)
+                let url = PreferenceStore.backupDestination(for: project, database: database)
+                do {
+                    let size = try await record(project, name: "Back up database", command: "ddev export-db") {
+                        try await service.backUp(project, database: database, to: url, temporarilyStart: temporarilyStart)
+                    }
+                    completed.append(project.name)
+                    if targets.count == 1 { outputNotice(url, size: size) }
+                    CompanionController.shared.notifications.backupCompleted(project: project, file: url)
+                } catch {
+                    let detail = (error as? LocalizedError)?.recoverySuggestion ?? ""
+                    failures.append([project.name, error.localizedDescription, detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                }
+                _ = try? await details(project)
+            }
+            guard targets.count > 1 || !failures.isEmpty else { return }
+            let summary = completed.isEmpty ? "" : "Saved: " + completed.joined(separator: ", ")
+            notice = Notice(title: failures.isEmpty ? "Backups complete" : "Database backup failed",
+                            detail: ([summary] + failures).filter { !$0.isEmpty }.joined(separator: "\n"))
+        }
     }
 }
 

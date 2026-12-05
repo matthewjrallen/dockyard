@@ -6,25 +6,9 @@ import UniformTypeIdentifiers
 struct ResourcesView: View {
     @Environment(\.dockyardPalette) private var palette
     let model: WorkspaceModel
-    let windowVisible: Bool
-    @AppStorage("resourceRefresh") private var interval = 5
-    @AppStorage("pauseHiddenResources") private var pauseHidden = true
-    @AppStorage("resourceHistory") private var historyDuration = 120
-    @State private var snapshot: DockerSnapshot?
-    @State private var history: [Sample] = []
-    @State private var problem: String?
-
-    struct Sample: Identifiable {
-        var id = UUID()
-        var date: Date
-        var cpu: Double
-        var memory: Double
-    }
-
-    struct Polling: Hashable {
-        var enabled: Bool
-        var interval: Int
-        var executable: URL?
+    private var snapshot: DockerSnapshot? { model.dependencies.engine ? model.resources.snapshot : nil }
+    private var problem: String? {
+        model.hasLoaded && !model.dependencies.engine ? "The configured Docker engine is unavailable." : model.resources.problem
     }
 
     var body: some View {
@@ -77,40 +61,15 @@ struct ResourcesView: View {
                 }
             }.padding(22)
         }
-        .task(id: Polling(enabled: windowVisible || !pauseHidden, interval: interval, executable: model.dependencies.docker)) {
-            guard windowVisible || !pauseHidden else { return }
-            while !Task.isCancelled {
-                await refresh()
-                try? await Task.sleep(for: .seconds(max(2, interval)))
-            }
-        }
     }
 
-    private func refresh() async {
-        guard let docker = model.docker else { problem = "The Docker CLI is unavailable. Check Settings → Integrations."; return }
-        do {
-            let sample = try await docker.snapshot()
-            if snapshot?.context != sample.context { history = [] }
-            snapshot = sample
-            problem = nil
-            history.append(Sample(date: Date(), cpu: sample.ddevCPU, memory: sample.ddevMemory / 1_048_576))
-            let oldest = Date().addingTimeInterval(-Double(historyDuration))
-            history.removeAll { $0.date < oldest }
-        } catch is CancellationError {} catch {
-            snapshot = nil
-            problem = error.localizedDescription
-        }
-    }
+    private func bytes(_ value: Double) -> String { CompanionMetrics.memory(value) }
 
-    private func bytes(_ value: Double) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(min(max(value, 0), Double(Int64.max / 2))), countStyle: .memory)
-    }
-
-    private func chart(title: String, value: String, metric: KeyPath<Sample, Double>, units: String, note: String) -> some View {
+    private func chart(title: String, value: String, metric: KeyPath<SharedDockerResources.Sample, Double>, units: String, note: String) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(title).font(.subheadline.weight(.medium)).foregroundStyle(palette.accent)
             Text(value).font(.title2.weight(.semibold)).monospacedDigit()
-            Chart(history) { sample in
+            Chart(model.resources.history) { sample in
                 AreaMark(x: .value("Time", sample.date), y: .value(units, sample[keyPath: metric]))
                     .foregroundStyle(.linearGradient(colors: [palette.accent.opacity(0.32), palette.accent.opacity(0.02)], startPoint: .top, endPoint: .bottom))
                 LineMark(x: .value("Time", sample.date), y: .value(units, sample[keyPath: metric])).foregroundStyle(palette.accent)
@@ -128,6 +87,7 @@ struct ActivityView: View {
     @State private var project = ""
     @State private var status: ActivityEntry.Status?
     @State private var clear = false
+    @State private var expanded = Set<UUID>()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -147,31 +107,44 @@ struct ActivityView: View {
             if entries.isEmpty {
                 ContentUnavailableView("No activity", systemImage: "clock.arrow.circlepath", description: Text("Dockyard will display matching operations here."))
             } else {
-                List(entries) { item in
-                    DisclosureGroup {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(item.command).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                            if !item.output.isEmpty {
-                                Text(item.output).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                            }
+                ScrollViewReader { proxy in
+                    List(entries) { item in
+                        DisclosureGroup(isExpanded: Binding(get: { expanded.contains(item.id) }, set: { open in
+                            if open { expanded.insert(item.id) } else { expanded.remove(item.id) }
+                        })) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(item.command).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                                if !item.output.isEmpty {
+                                    Text(item.output).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                                }
+                                HStack {
+                                    Button("Copy Output") { Desktop.copy(item.output) }.disabled(item.output.isEmpty)
+                                    Button("Copy Command") { Desktop.copy(item.command) }.disabled(item.command.isEmpty)
+                                }
+                            }.padding(8)
+                        } label: {
                             HStack {
-                                Button("Copy Output") { Desktop.copy(item.output) }.disabled(item.output.isEmpty)
-                                Button("Copy Command") { Desktop.copy(item.command) }.disabled(item.command.isEmpty)
-                            }
-                        }.padding(8)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(item.operation).fontWeight(.medium)
-                                Text(item.project).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(item.date, format: .dateTime.month(.abbreviated).day().hour().minute())
-                            Text(item.duration, format: .number.precision(.fractionLength(1))) + Text(" s")
-                            Text(item.status.rawValue).foregroundStyle(item.status == .failed ? .red : .secondary)
-                        }.padding(5)
+                                VStack(alignment: .leading) {
+                                    Text(item.operation).fontWeight(.medium)
+                                    Text(item.project).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(item.date, format: .dateTime.month(.abbreviated).day().hour().minute())
+                                Text(item.duration, format: .number.precision(.fractionLength(1))) + Text(" s")
+                                Text(item.status.rawValue).foregroundStyle(item.status == .failed ? .red : .secondary)
+                            }.padding(5)
+                        }
+                        .id(item.id)
+                    }.clipShape(RoundedRectangle(cornerRadius: 9))
+                    .onChange(of: model.focusedActivity, initial: true) { _, id in
+                        if let id {
+                            project = ""
+                            status = nil
+                            expanded.insert(id)
+                            DispatchQueue.main.async { proxy.scrollTo(id) }
+                        }
                     }
-                }.clipShape(RoundedRectangle(cornerRadius: 9))
+                }
             }
         }.padding(22)
         .task { model.activity = await model.log.entries() }
@@ -195,12 +168,27 @@ struct SettingsView: View {
     let model: WorkspaceModel
     @Bindable var updates: Updates
     @Environment(\.dockyardPalette) private var palette
-    @State private var selection: SectionPage? = .general
+    @State private var selection: SectionPage?
+    let companion = CompanionController.shared
+
+    init(model: WorkspaceModel, updates: Updates, destination: CompanionController.SettingsDestination?) {
+        self.model = model
+        self.updates = updates
+        _selection = State(initialValue: SectionPage(destination))
+    }
 
     private enum SectionPage: String, CaseIterable, Identifiable {
         case general = "General", appearance = "Appearance", integrations = "Integrations", creation = "Project Creation"
         case environment = "Environment", database = "Database", terminal = "Terminal", resources = "Resources"
-        case updates = "Updates", about = "About"
+        case menuBar = "Menu Bar", updates = "Updates", about = "About"
+
+        init(_ destination: CompanionController.SettingsDestination?) {
+            switch destination {
+            case .menuBar: self = .menuBar
+            case .integrations: self = .integrations
+            case nil: self = .general
+            }
+        }
 
         var id: Self { self }
         var icon: String {
@@ -213,6 +201,7 @@ struct SettingsView: View {
             case .database: "cylinder"
             case .terminal: "terminal"
             case .resources: "gauge.with.dots.needle.50percent"
+            case .menuBar: "menubar.rectangle"
             case .updates: "arrow.down.circle"
             case .about: "info.circle"
             }
@@ -230,6 +219,7 @@ struct SettingsView: View {
     @AppStorage("terminal") private var terminal = ""
     @AppStorage("backupDirectory") private var backupDirectory = ""
     @AppStorage("exportFormat") private var exportFormat = SQLFormat.gzip
+    @AppStorage("backupDatabase") private var backupDatabase = "db"
     @AppStorage("filenameTemplate") private var filename = "{project}-{timestamp}"
     @AppStorage("backupBeforeImport") private var backup = true
     @AppStorage("replaceMode") private var replaceMode = ReplaceMode.export
@@ -268,6 +258,10 @@ struct SettingsView: View {
         }
         .background { ThemeBackground(palette: palette).ignoresSafeArea() }
         .frame(minWidth: 650, idealWidth: 750, minHeight: 455, idealHeight: 490)
+        .onChange(of: companion.settingsRequest) { _, _ in selection = SectionPage(companion.settingsDestination) }
+        .onChange(of: projectRefresh) { _, _ in companion.monitor.reschedule() }
+        .onChange(of: resourceRefresh) { _, _ in companion.monitor.reschedule() }
+        .onChange(of: pause) { _, _ in companion.monitor.reschedule() }
     }
 
     @ViewBuilder private var settingsContent: some View {
@@ -280,6 +274,7 @@ struct SettingsView: View {
         case .database: database
         case .terminal: TerminalSettings()
         case .resources: resources
+        case .menuBar: CompanionSettings(companion: companion)
         case .updates: updateSettings
         case .about: about
         }
@@ -349,6 +344,7 @@ struct SettingsView: View {
                     if !backupDirectory.isEmpty { Button("Reset") { backupDirectory = "" } }
                 }
                 Picker("Export format", selection: $exportFormat) { ForEach(SQLFormat.allCases) { Text($0.title).tag($0) } }
+                TextField("Default backup database", text: $backupDatabase)
                 TextField("Filename template", text: $filename)
                 Text("Available fields: {project}, {database}, {timestamp}").font(.caption).foregroundStyle(.secondary)
                 Toggle("Create a backup before importing", isOn: $backup)

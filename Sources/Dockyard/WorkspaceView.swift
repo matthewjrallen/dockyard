@@ -58,15 +58,12 @@ struct AppMark: View {
 struct WorkspaceView: View {
     @Environment(\.dockyardPalette) private var palette
     @Bindable var model: WorkspaceModel
-    @AppStorage("projectRefresh") private var refreshInterval = 20
-    @AppStorage("confirmStopAll") private var confirmStop = true
     @AppStorage("sidebarVisible") private var sidebarVisible = true
     @AppStorage("sidebarWidth") private var sidebarWidth = 230.0
     @AppStorage("showStopped") private var showStopped = true
     @AppStorage("sortProjects") private var defaultSort = ProjectSort.name
-    @State private var confirmation: Lifecycle?
     @State private var visibility: NavigationSplitViewVisibility = .all
-    @State private var windowVisible = true
+    @State private var windowVisible = false
     @State private var terminals = TerminalSessions.shared
     @FocusState private var searchFocused: Bool
 
@@ -104,11 +101,10 @@ struct WorkspaceView: View {
                         .disabled(model.busy[project.id] != nil || !model.dependencies.ready)
                 }
                 Menu {
-                    Button("Start All Available Projects…") { confirmation = .start }
-                        .disabled(!model.projects.contains { $0.status == .stopped })
-                    Button(confirmStop ? "Stop All Running Projects…" : "Stop All Running Projects") {
-                        if confirmStop { confirmation = .stop } else { runGlobal(.stop) }
-                    }.disabled(!model.projects.contains { $0.status == .running })
+                    Button("Start All Available Projects…") { model.globalLifecycle(.start) }
+                        .disabled(!model.projects.contains { model.status($0) == .stopped })
+                    Button("Stop All Running Projects") { model.globalLifecycle(.stop) }
+                        .disabled(!model.projects.contains { model.status($0) == .running })
                     Button("Restart Selected Projects") {
                         let targets = model.selectedProject.map { [$0] } ?? model.projects.filter { model.selectedRows.contains($0.id) }
                         Task { await model.perform(.restart, on: targets.filter { $0.status == .running }) }
@@ -118,14 +114,13 @@ struct WorkspaceView: View {
                 } label: { Label("Workspace Actions", systemImage: "ellipsis.circle") }
             }
         }
-        .task(id: refreshInterval) {
-            await model.refresh(redetect: !model.hasLoaded)
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(max(5, refreshInterval)))
-                if !Task.isCancelled && windowVisible { await model.refresh() }
-            }
+        .onChange(of: windowVisible, initial: true) { _, visible in model.workspaceVisible = visible }
+        .onDisappear { model.workspaceVisible = false }
+        .onAppear {
+            model.workspaceOpen = true
+            visibility = sidebarVisible ? .all : .detailOnly
         }
-        .onAppear { visibility = sidebarVisible ? .all : .detailOnly }
+        .onDisappear { model.workspaceOpen = false }
         .onChange(of: visibility) { _, new in sidebarVisible = new != .detailOnly }
         .onReceive(NotificationCenter.default.publisher(for: .toggleTerminal)) { _ in
             if let project = model.selectedProject {
@@ -149,15 +144,9 @@ struct WorkspaceView: View {
             case .replace(let project): ReplaceSheet(model: model, project: project)
             }
         }
-        .alert("Workspace actions", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } })) {
-            if let action = confirmation {
-                Button(action == .start ? "Start Projects" : "Stop Projects", role: action == .stop ? .destructive : nil) { runGlobal(action) }
-            }
-            Button("Cancel", role: .cancel) { confirmation = nil }
-        } message: {
-            Text(confirmation == .start ? "Start every available stopped project?" : "Stop every running project managed by Dockyard?")
-        }
-        .alert(item: $model.notice) { notice in
+        .alert(item: Binding(get: {
+            CompanionController.shared.panelVisible ? nil : model.notice
+        }, set: { model.notice = $0 })) { notice in
             if let file = notice.file {
                 Alert(title: Text(notice.title), message: Text(notice.detail), primaryButton: .default(Text("Reveal in Finder")) { Desktop.reveal(file) },
                       secondaryButton: .cancel(Text("Done")))
@@ -170,12 +159,6 @@ struct WorkspaceView: View {
     private var terminalProject: Project? {
         if case .project = model.selection { return model.selectedProject }
         return nil
-    }
-
-    private func runGlobal(_ action: Lifecycle) {
-        let targets = model.projects.filter { $0.status == (action == .start ? .stopped : .running) && model.busy[$0.id] == nil }
-        confirmation = nil
-        Task { await model.perform(action, on: targets) }
     }
 
     private var sidebar: some View {
@@ -238,7 +221,9 @@ struct WorkspaceView: View {
                 Text(model.dependencies.ready ? "Local engine ready" : model.refreshing ? "Checking environment…" : "Setup required")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 4)
-                SettingsLink { Image(systemName: "gearshape").accessibilityLabel("Settings") }.buttonStyle(.borderless)
+                Button { CompanionController.shared.openSettings(nil) } label: {
+                    Image(systemName: "gearshape").accessibilityLabel("Settings")
+                }.buttonStyle(.borderless)
             }.padding(13)
         }
         .background {
@@ -266,7 +251,7 @@ struct WorkspaceView: View {
 
     @ViewBuilder private var detail: some View {
         switch model.selection ?? .all {
-        case .resources: ResourcesView(model: model, windowVisible: windowVisible)
+        case .resources: ResourcesView(model: model)
         case .activity: ActivityView(model: model)
         case .project(let id):
             if let project = model.projects.first(where: { $0.id == id }) {
@@ -453,7 +438,7 @@ struct SetupView: View {
             HStack {
                 Button("Detect Again") { Task { await model.refresh(redetect: true, report: true) } }.buttonStyle(.borderedProminent)
                     .disabled(model.refreshing)
-                SettingsLink { Text("Open Settings") }
+                Button("Open Settings") { CompanionController.shared.openSettings(nil) }
             }
         }.padding(21).frame(maxWidth: 630, alignment: .leading)
             .background(palette.elevated, in: RoundedRectangle(cornerRadius: 13))
@@ -529,14 +514,25 @@ struct WindowTracking: NSViewRepresentable {
             changes.removeAll()
             guard let window else { return }
             window.setFrameAutosaveName("DockyardWorkspace")
+            DispatchQueue.main.async { CompanionController.shared.attachWorkspace(window) }
             for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
                 changes.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.report() }
                 })
             }
+            changes.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onVisibility?(false) }
+            })
+            for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
+                changes.append(NotificationCenter.default.addObserver(forName: name, object: NSApp, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.report() }
+                })
+            }
             DispatchQueue.main.async { [weak self] in self?.report() }
         }
-        private func report() { onVisibility?(window?.occlusionState.contains(.visible) == true && window?.isMiniaturized == false) }
+        private func report() {
+            onVisibility?(window?.occlusionState.contains(.visible) == true && window?.isMiniaturized == false && !NSApp.isHidden)
+        }
         deinit { changes.forEach(NotificationCenter.default.removeObserver) }
     }
 }

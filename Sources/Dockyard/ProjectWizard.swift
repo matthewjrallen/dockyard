@@ -388,7 +388,7 @@ struct ProjectWizard: View {
                 if project.status == .running, let url = project.primaryURL {
                     Button("Open Website") { browse(url) }
                     if result.installed || project.isWordPress && importDatabase {
-                        Button("Open WordPress Admin") { browse(adminURL(url, project: project)) }
+                        Button("Open WordPress Admin") { browse(Desktop.wordpressAdmin(url, project: project)) }
                     }
                 }
                 Button("Reveal in Finder") { Desktop.reveal(project.root) }
@@ -616,9 +616,6 @@ struct ProjectWizard: View {
         let alphabet = Array("abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!_-+")
         var generator = SystemRandomNumberGenerator()
         return String((0..<26).compactMap { _ in alphabet.randomElement(using: &generator) })
-    }
-    private func adminURL(_ base: URL, project: Project) -> URL {
-        base.appending(path: project.type == "wp-bedrock" ? "wp/wp-admin/" : "wp-admin/")
     }
     private func browse(_ url: URL) { Task { do { try await Desktop.browse(url) } catch { model.show(error) } } }
     private func editor(_ project: Project) { Task { do { try await Desktop.editor(project.root) } catch { model.show(error) } } }

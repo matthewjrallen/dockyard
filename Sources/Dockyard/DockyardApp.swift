@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import DockyardCore
 import Sparkle
 import SwiftUI
@@ -144,6 +145,7 @@ import SwiftUI
         let eligible = allows(appcastItem)
         current = appcastItem
         guard eligible else { reply(.skip); return }
+        if state.userInitiated { NSApp.activate() }
         self.reply = reply
         super.showUpdateFound(with: appcastItem, state: state) { [weak self] choice in
             guard let self, let response = self.reply else { return }
@@ -154,6 +156,7 @@ import SwiftUI
 
     override func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
         if let current, !allows(current) { reply(.skip); return }
+        NSApp.activate()
         self.reply = reply
         super.showReady(toInstallAndRelaunch: { [weak self] choice in
             guard let self, let response = self.reply else { return }
@@ -171,7 +174,30 @@ import SwiftUI
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) { Updates.shared.start() }
+    private var loginLaunch = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) { detectLoginLaunch() }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        detectLoginLaunch()
+        Updates.shared.start()
+        CompanionController.shared.start(loginLaunch: loginLaunch)
+    }
+
+    private func detectLoginLaunch() {
+        if let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == kAEOpenApplication {
+            loginLaunch = loginLaunch || event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { CompanionController.shared.applicationActivated() }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { CompanionController.shared.openWorkspace() }
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if Updates.shared.hasIneligibleStagedUpdate { return .terminateCancel }
         // Sparkle can also install on a normal quit. Keep that path behind the same safeguard.
@@ -202,7 +228,8 @@ extension Notification.Name {
 
 @main struct DockyardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var model = WorkspaceModel()
+    private let companion = CompanionController.shared
+    private var model: WorkspaceModel { companion.model }
     @AppStorage("appearance") private var appearance = AppearanceMode.system
     @AppStorage(DockyardTheme.key) private var theme = DockyardTheme.tidal
     @AppStorage("terminalShortcut") private var terminalShortcut = TerminalShortcut.control
@@ -216,11 +243,24 @@ extension Notification.Name {
             ThemedScene(theme: theme) { WorkspaceView(model: model) }
                 .preferredColorScheme(scheme)
                 .frame(minWidth: 820, minHeight: 600)
+                .handlesExternalEvents(preferring: ["workspace"], allowing: ["workspace"])
+                .onOpenURL { url in
+                    if url == CompanionController.workspaceURL, !NSApp.isHidden { NSApp.activate() }
+                }
         }
         .defaultSize(width: 1180, height: 760)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: ["workspace"])
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { companion.openSettings(nil) }.keyboardShortcut(",")
+            }
             CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") { Updates.shared.check() }.disabled(!Updates.shared.canCheck)
+                if companion.preferences.visibility.hasMenuBar {
+                    Button("Show Menu Bar Companion") { companion.togglePanel() }
+                }
+                Button("Check for Updates…") { companion.checkForUpdates() }.disabled(!Updates.shared.canCheck)
             }
             CommandGroup(replacing: .newItem) {
                 Button("New Project…") { model.sheet = .newProject }
@@ -255,10 +295,6 @@ extension Notification.Name {
             }
         }
 
-        Settings {
-            ThemedScene(theme: theme) { SettingsView(model: model, updates: Updates.shared) }
-                .preferredColorScheme(scheme)
-        }
     }
 
     private var scheme: ColorScheme? { appearance == .light ? .light : appearance == .dark ? .dark : nil }

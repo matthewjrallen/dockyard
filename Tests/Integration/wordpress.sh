@@ -20,7 +20,7 @@ unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
 export DOCKER_HOST="$endpoint"
 export DDEV_NO_INSTRUMENTATION=true
 docker info --format '{{.ServerVersion}}'
-stage=$(mktemp -d "/private/tmp/dockyard-integration.XXXXXX")
+stage=$(mktemp -d "${DOCKYARD_FIXTURE_ROOT:-/private/tmp}/dockyard-integration.XXXXXX")
 export DDEV_XDG_CONFIG_HOME="$stage/ddev-config"
 mkdir -p "$DDEV_XDG_CONFIG_HOME"
 trap 'rm -rf "$stage"' EXIT

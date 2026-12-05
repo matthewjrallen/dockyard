@@ -65,3 +65,15 @@ The separate runtime test requires a disposable local Docker engine with no exis
 ```
 
 Use [Environment Manager](ENVIRONMENT.md) for migration recovery steps and the checks that still require a running fixture.
+
+## Menu bar companion checks
+
+Run `./Tests/Integration/companion.sh --disposable-engine` against an isolated local Docker socket. The fixture covers start, restart, stop, a shared sample of the running project’s containers, plain SQL and gzip exports, temporary startup and state restoration, and refusal to overwrite a backup. Set `DOCKYARD_FIXTURE_ROOT` to a writable directory shared with a disposable VM if the VM needs to mount the fixture at its original path.
+
+With the app running against disposable projects, open and dismiss the menu bar panel with the workspace open, closed and hidden. Verify that both surfaces reflect lifecycle and backup activity. Switch between the three visibility modes and open Settings and the workspace from the panel. Try each theme in Light and Dark. Verify the shortcut while another app is active, test the login item on a separate login, and check how the panel handles denied notification permission and a sleeping or disconnected Docker VM.
+
+Measure idle memory and CPU using the installed v1.2.1 build and the candidate with their workspace windows hidden. Let each copy settle, then collect 12 samples at five-second intervals. Record the engine state and distinguish resident memory from physical footprint.
+
+On the Apple Silicon development Mac, a side-by-side hidden launch with the local Docker engine available measured 57.9 MiB mean RSS for 1.2.1 and 100.9 MiB for 1.3.0. Both processes accumulated 0.01 seconds of CPU time over the 55-second sample span, approximately 0.018% of one core. This was one run with 12 samples per build. Resident memory varies as macOS reclaims pages and includes shared mappings.
+
+The 1.3.0 verification passed the core suite, universal build, package checks, disposable DDEV lifecycle and backup round trip, runtime configuration and database migration, project wizard, WordPress round trip, Ghostty PTY smoke test, and Sparkle channel and signature fixture. The native checks covered the popover, project startup, Quick Backup, shared project state, shortcut recording and clearing, application visibility and Sparkle’s update result in Menu Bar Only mode.

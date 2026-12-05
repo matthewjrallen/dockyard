@@ -13,6 +13,7 @@ struct ProjectPreferences: Codable {
     var backupDirectory = ""
     var production = ""
     var staging = ""
+    var backupDatabase: String?
 }
 
 enum PreferenceStore {
@@ -36,6 +37,15 @@ enum PreferenceStore {
 
     static var format: SQLFormat { SQLFormat(rawValue: UserDefaults.standard.string(forKey: "exportFormat") ?? "") ?? .gzip }
 
+    static func backupDatabase(for project: Project) -> String {
+        let name = self.project(project.id).backupDatabase ?? UserDefaults.standard.string(forKey: "backupDatabase") ?? "db"
+        return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "db" : name
+    }
+
+    static func backupDestination(for project: Project, database: String) -> URL {
+        directory(for: project).appending(path: filename(project, database: database, format: format))
+    }
+
     static func filename(_ project: Project, database: String = "db", format: SQLFormat, suffix: String = "") -> String {
         let template = UserDefaults.standard.string(forKey: "filenameTemplate") ?? "{project}-{timestamp}"
         return BackupFiles.filename(project: project.name, database: database, format: format, template: template + suffix)
@@ -48,6 +58,10 @@ enum PreferenceStore {
 }
 
 @MainActor enum Desktop {
+    static func wordpressAdmin(_ base: URL, project: Project) -> URL {
+        base.appending(path: ["wp-bedrock", "bedrock"].contains(project.type.lowercased()) ? "wp/wp-admin/" : "wp-admin/")
+    }
+
     static func copy(_ value: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)

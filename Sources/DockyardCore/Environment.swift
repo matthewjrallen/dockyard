@@ -286,13 +286,20 @@ public struct EnvironmentService: Sendable {
                 editable.subtract(config.keys)
             }
         }
-        let custom = try ["php", "nginx", "apache", "nginx_full", "apache_full", "mysql", "postgres"]
+        let custom = try ["php", "nginx", "apache", "nginx_full", "apache_full", "mysql", "postgres", "db-build"]
             .flatMap { name -> [String] in
                 let subdirectory = directory.appending(path: name)
                 guard FileManager.default.fileExists(atPath: subdirectory.path) else { return [] }
                 if try subdirectory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true { return [name + " (symlink)"] }
                 return try FileManager.default.contentsOfDirectory(atPath: subdirectory.path)
-                    .filter { !$0.hasPrefix(".") }.sorted().map { name + "/" + $0 }
+                    .filter { file in
+                        guard !file.hasPrefix(".") else { return false }
+                        // DDEV scaffolds reference files that become active only after being renamed.
+                        if ["mysql", "postgres", "db-build"].contains(name) {
+                            return file != "README.txt" && !file.hasSuffix(".example")
+                        }
+                        return true
+                    }.sorted().map { name + "/" + $0 }
             } + localFiles.filter { $0.lastPathComponent.hasPrefix("docker-compose.") }.map(\.lastPathComponent)
         return EnvironmentSnapshot(files: files, managed: managed, effective: effective, sources: sources,
                                    editable: editable, customFiles: custom, database: database, managedValues: managedValues)
@@ -410,8 +417,14 @@ public struct EnvironmentService: Sendable {
     public func setXdebug(_ enabled: Bool?, project: Project) async throws -> XdebugState {
         let endpoint = try await cli.docker.requireLocal()
         guard try await cli.verify(project, endpoint: endpoint).status == .running else { return .stopped }
-        if let enabled { _ = try await output(["xdebug", enabled ? "on" : "off"], for: project, on: endpoint) }
-        let state = Self.xdebugState(try await output(["xdebug", "status"], for: project, on: endpoint))
+        // DDEV implements xdebug as a web command. Prefixing it with a global flag passes
+        // the command name itself as an argument on DDEV 1.25.6.
+        func xdebug(_ action: String) async throws -> CommandResult {
+            try await cli.runner.checked(cli.command(["xdebug", action], root: project.root, endpoint: endpoint, sensitive: true))
+        }
+        if let enabled { _ = try await xdebug(enabled ? "on" : "off") }
+        let result = try await xdebug("status")
+        let state = Self.xdebugState(result.stdout + "\n" + result.stderr)
         if let enabled, state != (enabled ? .enabled : .disabled) { throw DockyardError("The running Xdebug status could not be verified.") }
         return state
     }

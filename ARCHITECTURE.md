@@ -6,13 +6,21 @@ The Foundation Process runner passes separate arguments and drains stdout and st
 
 Docker commands inspect the context locally, then pin the verified Unix socket. DDEV verifies a project’s name and root before lifecycle operations. Database services also match the database container’s labels to that project. A project-scoped critical-operation lease covers lifecycle, database and backup activity. The application quit delegate and Sparkle’s relaunch deferral consult the same state.
 
-Workspace polling uses JSON from DDEV. List rows supplement missing versions from common YAML keys and project overrides. DDEV’s describe output supplies effective configuration for a selected project. The app leaves YAML editing to the user’s editor.
+Project discovery uses JSON from DDEV. List rows supplement missing versions from common YAML keys and project overrides. DDEV’s describe output supplies effective configuration for a selected project. The app leaves YAML editing to the user’s editor.
 
 WordPress commands use the WP-CLI bundled with the verified web container. Dockyard resolves the document root from the project and container metadata, checks the local database setup before WordPress loads, and constrains SQL during read-only operations. The export workflow transfers a staged SQL file, combines verified unchanged table dumps when requested, checks table definitions and data, and publishes the result. It does not run the dump to verify importability.
 
 libghostty owns each genuine PTY and native AppKit surface. Hidden sessions stay mounted with rendering paused. Terminal output and history are not stored by Dockyard. Graphical operations use the command service independently.
 
 Settings, favourites and URL presets are stored with UserDefaults. AppKit tracks the window frame. The local activity log in Application Support records bounded redacted summaries. SQL transfers and replacement inputs are excluded from persisted command output.
+
+## Menu bar companion
+
+An AppKit status item owns a transient SwiftUI popover in the main Dockyard process. The companion and the single workspace window share a WorkspaceModel, project icon cache, critical-operation coordinator, terminal sessions, Activity Log and Sparkle updater. A native Settings window hosts the existing Settings view. Dockyard changes its activation policy when the user switches visibility modes and reuses the existing project view and workflow sheets.
+
+The monitoring coordinator schedules project discovery and shares one Docker sample between the workspace dashboard, open popover and resource figures in the menu bar. The fastest active consumer controls the sampling interval. Closing the popover cancels its polling demand. Chart history is recorded only when the dashboard requests it. The coordinator suspends polling during sleep and rechecks the configured engine after wake.
+
+Menu bar preferences use UserDefaults. ServiceManagement handles launch at login. A native event hot key registers only the chosen combination. UserNotifications uses the same activity events as the Activity Log. Docker connection notifications fire on transitions. Time-based shutdown records observed running time in memory, checks the warning is present in Notification Centre and consults the operation coordinator and terminal sessions before stopping a project.
 
 ## Project creation
 

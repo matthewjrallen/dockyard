@@ -13,13 +13,14 @@ export DOCKER_HOST="$endpoint"
 export DDEV_NO_INSTRUMENTATION=true
 projects=$(docker ps -a --filter label=com.ddev.site-name --format '{{.Names}}|{{.Label "com.ddev.site-name"}}' | sed -e '/^ddev-router|$/d' -e '/^ddev-ssh-agent|$/d')
 [[ -z "$projects" ]] || { echo "Use an engine without existing DDEV containers." >&2; exit 2; }
-fixture=$(mktemp -d /private/tmp/dockyard-wizard.XXXXXX)
+fixture=$(mktemp -d "${DOCKYARD_FIXTURE_ROOT:-/private/tmp}"/dockyard-wizard.XXXXXX)
 export DDEV_XDG_CONFIG_HOME="$fixture/ddev-registry"
 export DDEV_NO_TUI=true
 export DOCKYARD_WIZARD_FIXTURE="$fixture"
 export DOCKYARD_WIZARD_TAG
 DOCKYARD_WIZARD_TAG=$(uuidgen | tr '[:upper:]' '[:lower:]' | cut -c1-8)
 mkdir -p "$DDEV_XDG_CONFIG_HOME"
+ddev config global --performance-mode=none >/dev/null
 cleanup() {
     for kind in php static existing wordpress publicwp; do
         project="$fixture/$kind with spaces"

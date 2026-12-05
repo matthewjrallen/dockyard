@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+- Keep Dockyard in the macOS menu bar when the workspace is closed. Search, filter and favourite DDEV projects, start or stop them, and open websites, VS Code and database clients from the companion.
+- View Docker availability, running project counts and DDEV CPU and memory usage. The workspace and companion share resource samples, project state, icons and Activity Log.
+- Quick Backup uses saved database, compression and destination preferences. Batch exports can temporarily start selected stopped projects and then restore them to their previous state.
+- Configure Dock and menu bar visibility, launch at login, global keyboard access, notifications and optional time-based shutdown in Menu Bar settings.
+- Restore Xdebug command compatibility with DDEV 1.25.6. Ignore DDEV’s inactive example files when checking a database migration’s configuration.
+- Open Settings or check the selected Sparkle channel directly from the companion. This release is distributed as a manual-download pre-release.
+
 ## 1.2.1
 
 - Open a project root in Visual Studio Code or open its verified DDEV website directly from project details. Dockyard can start stopped projects before opening the site.

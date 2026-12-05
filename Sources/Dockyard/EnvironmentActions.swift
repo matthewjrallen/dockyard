@@ -73,12 +73,20 @@ enum DatabaseApplication: String, CaseIterable, Identifiable {
         activity = await log.entries()
     }
 
-    func changeXdebug(_ enabled: Bool, project: Project) async -> EnvironmentService.XdebugState? {
+    func changeXdebug(_ requested: Bool?, project: Project) async -> EnvironmentService.XdebugState? {
         guard let cli else { return nil }
         var result: EnvironmentService.XdebugState?
         await withOperation([project], name: "Set Xdebug") {
+            let service = EnvironmentService(cli)
+            let enabled: Bool
+            if let requested { enabled = requested }
+            else {
+                let state = try await service.setXdebug(nil, project: project)
+                guard state == .enabled || state == .disabled else { throw DockyardError("Xdebug state is unavailable for this project.") }
+                enabled = state == .disabled
+            }
             result = try await record(project, name: enabled ? "Enable Xdebug" : "Disable Xdebug", command: "ddev xdebug") {
-                let state = try await EnvironmentService(cli).setXdebug(enabled, project: project)
+                let state = try await service.setXdebug(enabled, project: project)
                 guard state != .stopped else { throw DockyardError("Start the project before changing runtime Xdebug.") }
                 return state
             }

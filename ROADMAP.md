@@ -11,6 +11,8 @@
 - Pinned Ghostty’s foreground PID API is unavailable. With close confirmation enabled, Dockyard prompts before closing any live tab.
 - Website icons use local files. For a stopped WordPress project, the configured Site Icon is available through locally rendered HTML when present. Live WordPress metadata is available while the project runs.
 - GitHub Pages serves the signed Stable and Pre-release appcast. Current GitHub pre-releases require manual installation and leave the appcast unchanged.
+- Menu bar CPU and memory figures cover DDEV containers and shared DDEV services. The dashboard shows the Docker engine’s allocated memory separately.
+- Time-based shutdown measures observed running duration. It requires authorised notifications and skips any project with an open Dockyard terminal session. Use an exclusion for projects you want to keep running.
 
 ## New Project Wizard compatibility
 
@@ -22,9 +24,9 @@
 
 ## Release order
 
-- 1.2 — Environment Manager.
+- 1.2.0 — Environment Manager.
 - 1.2.1 — Project quick actions, local website icons, appearance themes and the Pre-release update channel.
-- 1.3 — Menu Bar Companion.
+- 1.3.0 — Menu Bar Companion.
 - 1.4 — WordPress Toolkit.
 - 1.5 — Migration & Deployment.
 - 1.6 — Database Toolkit.

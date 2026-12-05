@@ -5,7 +5,7 @@ Your local development, under control.
 
 Dockyard is a native SwiftUI workspace for existing DDEV projects on macOS 15 and later. It uses your local DDEV and Docker installations and the WP-CLI bundled in DDEV’s web container. Its built-in terminal uses libghostty’s PTY backend.
 
-Dockyard 1.2 adds a native Environment Manager for existing DDEV projects. Review configuration edits, switch PHP, control Xdebug, reuse environment presets, open the database in an installed client, and run project diagnostics. [Environment Manager guide](ENVIRONMENT.md)
+Dockyard 1.3 adds a native menu bar companion. The Environment Manager works with existing DDEV projects. Review configuration edits, switch PHP, control Xdebug, reuse environment presets, open the database in an installed client, and run project diagnostics. [Environment Manager guide](ENVIRONMENT.md)
 
 ## Open Dockyard
 
@@ -28,6 +28,14 @@ The wizard can install a new WordPress site, reuse existing website files, or im
 - Inspect WordPress, preview replacements, export transformed SQL or back up and modify the local database.
 - Monitor the local Docker engine and actual DDEV container usage. Open Activity Log for recent Dockyard commands.
 - Open the project terminal with the terminal button or Control + backtick. Project sessions remain active while hidden.
+
+## Menu bar companion
+
+Click the Dockyard icon in the macOS menu bar to see favourites, running and stopped projects. Start a stopped project with its play button. Select a row for quick actions or open its actions menu for exports, logs, Finder and the integrated terminal. Open the Docker resource overview to see the full workspace dashboard.
+
+Use **Quick Backup** for the saved destination, filename, compression and database. **Export Database As** opens the export sheet. Dockyard asks before temporarily starting a stopped project for Quick Backup. Use **Actions → Back Up All Projects** to select multiple projects and opt into temporary startup. Quitting Dockyard leaves running DDEV projects and Docker containers running.
+
+**Settings → Menu Bar** controls the status item format, project sorting, refresh intervals, notifications, global keyboard shortcut and launch at login. Choose Dock and Menu Bar, Menu Bar Only or Dock Only. The global shortcut starts unassigned. Time-based reminders and automatic shutdown start disabled. Timing begins when Dockyard observes a running project. Automatic shutdown requires a delivered warning and skips projects with open Dockyard terminal sessions or protected operations.
 
 ## Appearance and updates
 

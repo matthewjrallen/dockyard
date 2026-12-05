@@ -198,14 +198,18 @@ public struct Database: Sendable {
         }
     }
 
-    public func backUp(_ project: Project, to destination: URL, temporarilyStart: Bool) async throws -> Int64 {
+    public func backUp(_ project: Project, database: String = "db", to destination: URL, temporarilyStart: Bool) async throws -> Int64 {
+        try Self.validateName(database)
+        guard !FileManager.default.fileExists(atPath: destination.path) else {
+            throw DockyardError("A backup already exists at this destination.", detail: "Choose another filename or change the backup filename convention in Settings.")
+        }
         let endpoint = try await ddev.docker.requireLocal()
         let current = try await ddev.verify(project, endpoint: endpoint)
         let shouldRestore = current.status == .stopped && temporarilyStart
         let result: Result<Int64, any Error>
         do {
             if shouldRestore { _ = try await ddev.perform(.start, project: current, endpoint: endpoint) }
-            result = .success(try await export(current, database: "db", destination: destination, endpoint: endpoint))
+            result = .success(try await export(current, database: database, destination: destination, endpoint: endpoint))
         } catch { result = .failure(error) }
         if shouldRestore {
             do {

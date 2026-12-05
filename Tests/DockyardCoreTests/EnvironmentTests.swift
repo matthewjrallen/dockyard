@@ -172,7 +172,9 @@ func disposableEnvironmentRuntimeAndMigration() async throws {
     let updated = try await engine.apply(update, draft: draft, baseline: initial, project: project, capabilities: caps, endpoint: endpoint)
     _ = try await engine.output(["restart"], for: project, on: endpoint, timeout: nil)
     #expect(try await engine.output(["exec", "php", "-r", "echo PHP_VERSION;"], for: project, on: endpoint).hasPrefix("8.4."))
-    _ = try await engine.output(["mysql", "-e", """
+    // MariaDB can seed an empty test schema. This disposable fixture needs only db.
+    _ = try await engine.output(["mysql", "--protocol=socket", "--user=root", "-e", """
+        DROP DATABASE IF EXISTS test;
         CREATE TABLE db.dockyard_data (id INT PRIMARY KEY, payload VARCHAR(100) NOT NULL);
         INSERT INTO db.dockyard_data VALUES (1, 'a disposable representative row'), (2, 'another row');
         """], for: project, on: endpoint)

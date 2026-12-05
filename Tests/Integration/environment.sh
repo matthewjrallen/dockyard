@@ -17,7 +17,7 @@ if [[ "$mode" == --disposable-engine ]]; then
     [[ -z "$(docker ps -a --format '{{.Names}}')" ]] ||
         { echo "Run the runtime test on a Docker engine with no existing containers." >&2; exit 2; }
 fi
-fixture=$(mktemp -d /private/tmp/dockyard-env-test.XXXXXX)
+fixture=$(mktemp -d "${DOCKYARD_FIXTURE_ROOT:-/private/tmp}"/dockyard-env-test.XXXXXX)
 name="dy-env-$(uuidgen | tr '[:upper:]' '[:lower:]' | cut -c1-8)"
 export DOCKYARD_ENVIRONMENT_PROJECT="$fixture/project"
 export DDEV_XDG_CONFIG_HOME="$fixture/registry"
@@ -39,6 +39,7 @@ name: $name
 type: php
 docroot: ""
 php_version: "8.3"
+performance_mode: none
 webserver_type: nginx-fpm
 database:
   type: mariadb
