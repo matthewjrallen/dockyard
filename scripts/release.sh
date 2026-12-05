@@ -161,7 +161,8 @@ verify_production_bundle() {
         die "The staged app does not match the release tag or production Sparkle configuration."
     codesign --verify --deep --strict "$app"
     hdiutil verify "$path/$name.dmg"
-    xcrun lipo "$app/Contents/MacOS/Dockyard" -verify_arch arm64 x86_64
+    xcrun lipo "$app/Contents/MacOS/Dockyard" -verify_arch arm64
+    xcrun lipo "$app/Contents/MacOS/Dockyard" -verify_arch x86_64
 }
 
 generate_appcast() {
@@ -255,6 +256,10 @@ else
         cp "$destination/$name.md" "$stage/public/$name.md"
     else
         jq -r .body <<< "$release" > "$stage/public/$name.md"
+    fi
+    if [[ ! -f "$stage/appcast/appcast.xml" && -f "$destination/appcast.xml" ]]; then
+        sparkle sign_update --verify "$destination/appcast.xml"
+        cp "$destination/appcast.xml" "$stage/appcast/appcast.xml"
     fi
     if [[ ! -f "$stage/appcast/appcast.xml" ]]; then
         generated=$(generate_appcast "$stage/public" "$channel")
