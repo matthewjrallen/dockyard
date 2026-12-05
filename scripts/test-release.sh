@@ -32,3 +32,11 @@ if python3 scripts/appcast.py prior "$stage/appcast.xml" 1.0.1 6 >/dev/null 2>&1
 sed 's/<item>/<item><sparkle:channel>preview<\/sparkle:channel>/' "$stage/appcast.xml" > "$stage/preview.xml"
 if python3 scripts/appcast.py prior "$stage/preview.xml" 1.2.0 6 >/dev/null 2>&1; then exit 1; fi
 echo "Release argument and appcast version checks passed."
+cat > "$stage/releases.ndjson" <<'JSON'
+{"tag_name":"v1.2.1","draft":false,"prerelease":true}
+{"tag_name":"v1.3.0","draft":false,"prerelease":true}
+JSON
+python3 scripts/appcast.py guard-releases "$stage/releases.ndjson" v1.3.1 "$stage/appcast.xml"
+printf '%s\n' '{"tag_name":"v1.3.1","draft":false,"prerelease":true}' >> "$stage/releases.ndjson"
+if python3 scripts/appcast.py guard-releases "$stage/releases.ndjson" v1.3.2 "$stage/appcast.xml" >/dev/null 2>&1; then exit 1; fi
+echo "Historical downloads and incomplete Sparkle releases checked."

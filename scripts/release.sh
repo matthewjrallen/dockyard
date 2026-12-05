@@ -45,6 +45,8 @@ if [[ -f Config/Release.local.env ]]; then
     source Config/Release.local.env
     set +a
 fi
+# Sparkle authenticates these releases with EdDSA. Use the ad hoc packaging defaults.
+unset DOCKYARD_SIGN_IDENTITY DOCKYARD_NOTARY_PROFILE
 production_repo=$(plutil -extract DockyardRepositoryURL raw Config/Info.plist)
 production_repo=${production_repo#https://github.com/}
 production_feed=$(plutil -extract SUFeedURL raw Config/Info.plist)
@@ -157,10 +159,8 @@ verify_production_bundle() {
        "$(plutil -extract SUFeedURL raw "$plist")" == "$feed" &&
        "$(plutil -extract DockyardPackagedAsPrerelease raw "$plist")" == true ]] ||
         die "The staged app does not match the release tag or production Sparkle configuration."
-    codesign --verify --deep --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
-    xcrun stapler validate "$app"
-    codesign --verify --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$path/$name.dmg"
-    xcrun stapler validate "$path/$name.dmg"
+    codesign --verify --deep --strict "$app"
+    hdiutil verify "$path/$name.dmg"
     xcrun lipo "$app/Contents/MacOS/Dockyard" -verify_arch arm64 x86_64
 }
 
@@ -182,8 +182,6 @@ if [[ "$mode" == prepare ]] || { [[ "$mode" == publish ]] && { ! $release_exists
     ! $has_entry || die "An unpublished release cannot already be in the appcast."
     if [[ ! -d "$destination" ]]; then
         if [[ "$mode" == publish ]]; then
-            [[ -n "${DOCKYARD_SIGN_IDENTITY:-}" && "$DOCKYARD_SIGN_IDENTITY" != "-" && -n "${DOCKYARD_NOTARY_PROFILE:-}" ]] ||
-                die "Production publication requires a Developer ID signing identity and notarisation profile."
             if $release_draft; then
                 count=$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets | length')
                 [[ "$count" == 0 ]] || die "Restore the original signed release files before resuming the partial draft."

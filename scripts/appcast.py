@@ -110,6 +110,7 @@ def signature(path, version):
 def guard_releases(statuses_file, tag, prior):
     current = semver(tag[1:])
     known = {key[0] for key in entries(prior)}
+    manual_releases = {"v1.2.1", "v1.3.0"}
     for line in Path(statuses_file).read_text().splitlines():
         release = json.loads(line)
         other = release["tag_name"]
@@ -121,7 +122,7 @@ def guard_releases(statuses_file, tag, prior):
             continue
         if version >= current:
             raise ValueError(f"Existing GitHub release {other} requires a higher version")
-        if version not in known and not release["draft"]:
+        if version not in known and not release["draft"] and other not in manual_releases:
             raise ValueError(f"Complete the Sparkle publication of {other} before releasing {tag}")
 
 

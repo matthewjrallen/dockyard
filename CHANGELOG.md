@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- Offer Dockyard updates through the Sparkle Pre-release channel using the existing update key. The GitHub pre-release also includes a universal DMG for manual installation.
+
 ## 1.3.0
 
 - Keep Dockyard in the macOS menu bar when the workspace is closed. Search, filter and favourite DDEV projects, start or stop them, and open websites, VS Code and database clients from the companion.

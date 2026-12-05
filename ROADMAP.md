@@ -10,7 +10,7 @@
 - The Environment Manager shows DDEV’s processed configuration. The workspace table supplies a quick summary for stopped projects.
 - Pinned Ghostty’s foreground PID API is unavailable. With close confirmation enabled, Dockyard prompts before closing any live tab.
 - Website icons use local files. For a stopped WordPress project, the configured Site Icon is available through locally rendered HTML when present. Live WordPress metadata is available while the project runs.
-- GitHub Pages serves the signed Stable and Pre-release appcast. Current GitHub pre-releases require manual installation and leave the appcast unchanged.
+- GitHub Pages serves the signed Stable and Pre-release appcast. Dockyard 1.3.1 and later are available through the Pre-release channel.
 - Menu bar CPU and memory figures cover DDEV containers and shared DDEV services. The dashboard shows the Docker engine’s allocated memory separately.
 - Time-based shutdown measures observed running duration. It requires authorised notifications and skips any project with an open Dockyard terminal session. Use an exclusion for projects you want to keep running.
 

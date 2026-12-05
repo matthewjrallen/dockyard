@@ -41,7 +41,7 @@ Use **Quick Backup** for the saved destination, filename, compression and databa
 
 Use **Settings → Appearance** to choose a colour theme and Light, Dark or Match System. Dockyard displays local Apple Touch Icons, WordPress Site Icons and favicons when available. Control individual project icons from the project context menu.
 
-Use **Settings → Updates → Update Channel** to opt into Pre-release. Stable is the default. Current GitHub pre-releases are manual downloads. Install them from GitHub Releases. [GitHub Releases](https://github.com/matthewjrallen/dockyard/releases) · [Release process](RELEASING.md)
+Use **Settings → Updates → Update Channel** to opt into Pre-release. Stable is the default. Starting with 1.3.1, Dockyard offers signed Sparkle updates in the Pre-release channel. GitHub Releases also provides a DMG for manual installation. [GitHub Releases](https://github.com/matthewjrallen/dockyard/releases) · [Release process](RELEASING.md)
 
 ## Database behaviour
 
