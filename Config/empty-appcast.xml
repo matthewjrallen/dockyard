@@ -2,6 +2,6 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
     <channel>
         <title>Dockyard</title>
-        <description>Stable Dockyard updates</description>
+        <description>Dockyard updates</description>
     </channel>
 </rss>

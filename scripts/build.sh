@@ -90,6 +90,10 @@ else:
         del info[field]
 if repository is not None:
     info['DockyardRepositoryURL'] = 'https://github.com/' + repository
+if os.environ.get('DOCKYARD_PACKAGED_AS_PRERELEASE') == '1':
+    info['DockyardPackagedAsPrerelease'] = True
+if commit := os.environ.get('DOCKYARD_SOURCE_COMMIT'):
+    info['DockyardSourceCommit'] = commit
 info.update(CFBundleShortVersionString=version, CFBundleVersion=build)
 with open(app + '/Contents/Info.plist', 'wb') as result:
     plistlib.dump(info, result)

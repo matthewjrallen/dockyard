@@ -112,7 +112,7 @@ public enum ProjectJSON {
 
     public static func webURL(_ value: String) -> URL? {
         guard let url = URL(string: value), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-              url.host != nil, url.user == nil, url.password == nil else { return nil }
+              url.host?.isEmpty == false, url.user == nil, url.password == nil else { return nil }
         return url
     }
 
@@ -131,9 +131,14 @@ public enum ProjectJSON {
             } else if !value.isEmpty { $0[$1] = value }
         }
         let hostnames = item["hostnames"] as? [String] ?? []
-        let urls = [text(item["primary_url"]), text(item["primaryURL"]), text(item["httpsurl"]), text(item["httpurl"])] + (item["urls"] as? [String] ?? [])
+        let primary = [item["primary_url"], item["primaryURL"]].compactMap { webURL(text($0)) }.first
+        let urls = ([text(item["httpsurl"]), text(item["httpurl"])] + (item["urls"] as? [String] ?? [])).compactMap(webURL)
+        let website = if let primary {
+            primary.scheme == "http" ? urls.first { $0.scheme == "https" && $0.host == primary.host
+                && $0.path == primary.path && $0.query == primary.query } ?? primary : primary
+        } else { urls.first { $0.scheme == "https" } ?? urls.first }
         return Project(name: name, root: root, type: text(item["type"]), status: status,
-                       statusDetail: text(item["status_desc"]), primaryURL: urls.compactMap(webURL).first,
+                       statusDetail: text(item["status_desc"]), primaryURL: website,
                        documentRoot: text(item["docroot"]), php: text(item["php_version"]),
                        databaseType: text(item["database_type"]), databaseVersion: text(item["database_version"]),
                        node: text(item["nodejs_version"]), webserver: text(item["webserver_type"]), hostnames: hostnames,
@@ -219,5 +224,29 @@ public struct DDEV: Sendable {
         guard (["web", "db"] + verified.services).contains(service) else { throw DockyardError("Unknown DDEV service.") }
         let result = try await runner.checked(command(["logs", "--service=" + service, "--tail=250"], root: project.root, endpoint: endpoint))
         return [result.stdout, result.stderr].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+}
+
+
+public enum ProjectQuickActions {
+    public static func openInEditor(_ project: Project, open: (URL) async throws -> Void) async throws {
+        try await open(project.root)
+    }
+
+    public static func openWebsite(_ project: Project, confirmStart: (Project) -> Bool,
+                                   inspect: () async throws -> Project, start: () async throws -> Project,
+                                   open: (URL) async throws -> Void) async throws {
+        var current = try await inspect()
+        if current.status == .stopped {
+            guard confirmStart(project) else { return }
+            current = try await start()
+        }
+        guard current.status == .running else {
+            throw DockyardError("The website is unavailable while the project is " + current.status.rawValue.lowercased() + ".")
+        }
+        guard let url = current.primaryURL.flatMap({ ProjectJSON.webURL($0.absoluteString) }) else {
+            throw DockyardError("DDEV did not report a valid website URL.", detail: "Check the project’s router and hostname configuration.")
+        }
+        try await open(url)
     }
 }

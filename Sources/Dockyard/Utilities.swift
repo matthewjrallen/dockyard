@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ResourcesView: View {
+    @Environment(\.dockyardPalette) private var palette
     let model: WorkspaceModel
     let windowVisible: Bool
     @AppStorage("resourceRefresh") private var interval = 5
@@ -37,8 +38,8 @@ struct ResourcesView: View {
                     HStack(spacing: 11) {
                         MetricCard(label: "Running containers", value: snapshot.running.formatted(), icon: "play.circle", color: .green)
                         MetricCard(label: "Stopped containers", value: snapshot.stopped.formatted(), icon: "stop.circle", color: .secondary)
-                        MetricCard(label: "Allocated CPU cores", value: snapshot.cpuCount.formatted(), icon: "cpu", color: .harbour)
-                        MetricCard(label: "Allocated memory", value: bytes(snapshot.memoryAllocation), icon: "memorychip", color: .harbour)
+                        MetricCard(label: "Allocated CPU cores", value: snapshot.cpuCount.formatted(), icon: "cpu", color: palette.accent)
+                        MetricCard(label: "Allocated memory", value: bytes(snapshot.memoryAllocation), icon: "memorychip", color: palette.accent)
                     }
                     HStack(spacing: 12) {
                         chart(title: "DDEV CPU usage", value: snapshot.ddevCPU.formatted(.number.precision(.fractionLength(1))) + "%",
@@ -68,7 +69,7 @@ struct ResourcesView: View {
                                 }.padding(.top, 12)
                             } label: {
                                 LabeledContent(group, value: "\(rows.count) containers  ·  " + bytes(rows.reduce(0) { $0 + $1.memory }))
-                            }.padding(12).background(Color.panel, in: RoundedRectangle(cornerRadius: 8))
+                            }.padding(12).background(palette.elevated, in: RoundedRectangle(cornerRadius: 8))
                         }
                     }
                 } else if problem == nil {
@@ -107,21 +108,22 @@ struct ResourcesView: View {
 
     private func chart(title: String, value: String, metric: KeyPath<Sample, Double>, units: String, note: String) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.harbour)
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(palette.accent)
             Text(value).font(.title2.weight(.semibold)).monospacedDigit()
             Chart(history) { sample in
                 AreaMark(x: .value("Time", sample.date), y: .value(units, sample[keyPath: metric]))
-                    .foregroundStyle(.linearGradient(colors: [.harbour.opacity(0.32), .harbour.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-                LineMark(x: .value("Time", sample.date), y: .value(units, sample[keyPath: metric])).foregroundStyle(Color.harbour)
+                    .foregroundStyle(.linearGradient(colors: [palette.accent.opacity(0.32), palette.accent.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                LineMark(x: .value("Time", sample.date), y: .value(units, sample[keyPath: metric])).foregroundStyle(palette.accent)
             }.frame(height: 112).accessibilityLabel(title)
             Text(note).font(.caption).foregroundStyle(.secondary)
         }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.panel, in: RoundedRectangle(cornerRadius: 10))
+            .background(palette.elevated, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
     }
 }
 
 struct ActivityView: View {
+    @Environment(\.dockyardPalette) private var palette
     let model: WorkspaceModel
     @State private var project = ""
     @State private var status: ActivityEntry.Status?
@@ -192,7 +194,30 @@ struct ActivityView: View {
 struct SettingsView: View {
     let model: WorkspaceModel
     @Bindable var updates: Updates
-    @AppStorage("appearance") private var appearance = "System"
+    @Environment(\.dockyardPalette) private var palette
+    @State private var selection: SectionPage? = .general
+
+    private enum SectionPage: String, CaseIterable, Identifiable {
+        case general = "General", appearance = "Appearance", integrations = "Integrations", creation = "Project Creation"
+        case environment = "Environment", database = "Database", terminal = "Terminal", resources = "Resources"
+        case updates = "Updates", about = "About"
+
+        var id: Self { self }
+        var icon: String {
+            switch self {
+            case .general: "gearshape"
+            case .appearance: "paintpalette"
+            case .integrations: "puzzlepiece.extension"
+            case .creation: "folder.badge.plus"
+            case .environment: "slider.horizontal.3"
+            case .database: "cylinder"
+            case .terminal: "terminal"
+            case .resources: "gauge.with.dots.needle.50percent"
+            case .updates: "arrow.down.circle"
+            case .about: "info.circle"
+            }
+        }
+    }
     @AppStorage("sortProjects") private var sorting = ProjectSort.name
     @AppStorage("projectRefresh") private var projectRefresh = 20
     @AppStorage("rememberSelection") private var remember = true
@@ -214,25 +239,55 @@ struct SettingsView: View {
     @AppStorage("resourceHistory") private var history = 120
 
     var body: some View {
-        TabView {
-            general.tabItem { Label("General", systemImage: "gearshape") }
-            integrations.tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
-            CreationSettings().tabItem { Label("Project Creation", systemImage: "folder.badge.plus") }
-            EnvironmentSettings().tabItem { Label("Environment", systemImage: "slider.horizontal.3") }
-            database.tabItem { Label("Database", systemImage: "cylinder") }
-            TerminalSettings().tabItem { Label("Terminal", systemImage: "terminal") }
-            resources.tabItem { Label("Resources", systemImage: "gauge.with.dots.needle.50percent") }
-            updateSettings.tabItem { Label("Updates", systemImage: "arrow.down.circle") }
-            about.tabItem { Label("About", systemImage: "info.circle") }
-        }.frame(width: 780, height: 510).tint(.harbour)
+        HStack(spacing: 0) {
+            List(SectionPage.allCases, selection: palette.native ? $selection : nil) { page in
+                ThemedNavigationRow(selected: selection == page, select: { selection = page }) {
+                    Label {
+                        Text(page.rawValue).foregroundStyle(palette.primaryText)
+                    } icon: {
+                        Image(systemName: page.icon).foregroundStyle(palette.accent).frame(width: 18)
+                    }
+                }
+                .tag(page)
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(palette.native ? .automatic : .hidden)
+            .padding(.top, 10)
+            .frame(width: 181)
+            .background { if !palette.native { palette.sidebar } }
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                Text((selection ?? .general).rawValue)
+                    .font(.title2.weight(.semibold))
+                    .padding(.horizontal, 23).padding(.top, 15).padding(.bottom, 2)
+                    .accessibilityAddTraits(.isHeader)
+                settingsContent
+                    .scrollContentBackground(palette.native ? .automatic : .hidden)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .background { ThemeBackground(palette: palette).ignoresSafeArea() }
+        .frame(minWidth: 650, idealWidth: 750, minHeight: 455, idealHeight: 490)
+    }
+
+    @ViewBuilder private var settingsContent: some View {
+        switch selection ?? .general {
+        case .general: general
+        case .appearance: AppearanceSettings()
+        case .integrations: integrations
+        case .creation: CreationSettings()
+        case .environment: EnvironmentSettings()
+        case .database: database
+        case .terminal: TerminalSettings()
+        case .resources: resources
+        case .updates: updateSettings
+        case .about: about
+        }
     }
 
     private var general: some View {
         Form {
             Section {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) }
-                }
                 Picker("Project sorting", selection: $sorting) { ForEach(ProjectSort.allCases) { Text($0.rawValue).tag($0) } }
                 Stepper("Refresh projects every \(projectRefresh) seconds", value: $projectRefresh, in: 5...120, step: 5)
                 Toggle("Remember last selected project", isOn: $remember)
@@ -320,12 +375,26 @@ struct SettingsView: View {
 
     private var updateSettings: some View {
         Form {
-            Section {
-                LabeledContent("Installed version", value: Updates.version + " (" + Updates.build + ")")
+            ThemedFormSection("Release channel") {
+                LabeledContent("Installed version", value: Updates.version)
+                LabeledContent("Build", value: Updates.build)
+                if Updates.packagedAsPrerelease { LabeledContent("Distribution", value: "Originally published as a pre-release") }
+                Picker("Update Channel", selection: $updates.channel) {
+                    ForEach(UpdateChannel.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).disabled(updates.isRelaunchingForUpdate)
+                if updates.channel == .prerelease {
+                    Text("Receive new features and improvements before they are released to everyone. Pre-release versions may contain bugs or unfinished functionality.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Receive approved stable releases. If your installed build is newer, you’ll receive the next eligible stable release.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ThemedFormSection("Update checks") {
                 LabeledContent("Last check", value: updates.lastCheck?.formatted(date: .abbreviated, time: .shortened) ?? "—")
                 Toggle("Automatically check for updates", isOn: $updates.automaticallyChecks).disabled(!updates.available)
                 Toggle("Automatically download and install updates", isOn: $updates.automaticallyInstalls)
-                    .disabled(!updates.available || !updates.automaticallyChecks)
+                    .disabled(!updates.available || !updates.automaticallyChecks || !updates.allowsAutomaticUpdates)
                 Text(updates.status).foregroundStyle(.secondary)
                 Button("Check for Updates…") { updates.check() }.disabled(!updates.canCheck)
                 if let repository = Updates.repository { Link("GitHub Releases", destination: repository.appending(path: "releases")) }

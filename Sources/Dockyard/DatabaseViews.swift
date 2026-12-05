@@ -18,7 +18,7 @@ struct WorkflowLayout<Content: View, Actions: View>: View {
             content
             Divider()
             HStack(spacing: 9) { Spacer(); actions }.padding(16)
-        }.frame(minWidth: 490).tint(.harbour)
+        }.frame(minWidth: 490)
     }
 }
 

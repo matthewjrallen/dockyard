@@ -58,17 +58,21 @@ enum PreferenceStore {
     static func browse(_ url: URL) async throws {
         let browser = UserDefaults.standard.string(forKey: "browser") ?? ""
         if browser.isEmpty {
-            if !NSWorkspace.shared.open(url) { throw DockyardError("macOS could not open the website.") }
+            try await browseInDefaultBrowser(url)
         } else {
             try await open(url, with: URL(fileURLWithPath: browser))
         }
     }
 
+    static func browseInDefaultBrowser(_ url: URL) async throws {
+        if !NSWorkspace.shared.open(url) { throw DockyardError("macOS could not open the website.") }
+    }
+
     static func visualStudioCode(_ url: URL) async throws {
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") else {
-            throw DockyardError("Visual Studio Code is unavailable.")
+            throw DockyardError("Visual Studio Code was not found.", detail: "Install Visual Studio Code in Applications, then try again.")
         }
-        _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init())
+        try await open(url, with: app)
     }
 
     static func editor(_ url: URL) async throws {

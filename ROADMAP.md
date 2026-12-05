@@ -9,7 +9,8 @@
 - WP-CLI reports replacement rows per column and Dockyard aggregates by table. Concurrent editing outside Dockyard can change data during export or between previews.
 - The Environment Manager shows DDEV’s processed configuration. The workspace table supplies a quick summary for stopped projects.
 - Pinned Ghostty’s foreground PID API is unavailable. With close confirmation enabled, Dockyard prompts before closing any live tab.
-- GitHub Pages serves the signed appcast. Stable release qualification includes Developer ID notarisation and an isolated two-build Sparkle installation.
+- Website icons use local files. For a stopped WordPress project, the configured Site Icon is available through locally rendered HTML when present. Live WordPress metadata is available while the project runs.
+- GitHub Pages serves the signed Stable and Pre-release appcast. Completed updates debut as signed pre-releases. Stable promotion requires explicit approval after release qualification.
 
 ## New Project Wizard compatibility
 
@@ -22,6 +23,7 @@
 ## Release order
 
 - 1.2 — Environment Manager.
+- 1.2.1 — Project quick actions, local website icons, appearance themes and the Pre-release update channel.
 - 1.3 — Menu Bar Companion.
 - 1.4 — WordPress Toolkit.
 - 1.5 — Migration & Deployment.

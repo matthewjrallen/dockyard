@@ -22,12 +22,18 @@ The wizard can install a new WordPress site, reuse existing website files, or im
 ## Workspace
 
 - Search, sort, filter and favourite projects. Double-click a project to open details.
-- Start, stop and restart projects. Open a site, Mailpit, Finder, the configured editor, or an external terminal.
+- Start, stop and restart projects. Use **Open in VS Code** and **Open Website** in the project header. Additional actions include Mailpit, Finder, a configured editor and an external terminal.
 - View configuration, including override files and raw YAML, and read service logs.
 - Export SQL or Gzip SQL, manage backups and import trusted dumps. The default destination is the project’s backups folder.
 - Inspect WordPress, preview replacements, export transformed SQL or back up and modify the local database.
 - Monitor the local Docker engine and actual DDEV container usage. Open Activity Log for recent Dockyard commands.
 - Open the project terminal with the terminal button or Control + backtick. Project sessions remain active while hidden.
+
+## Appearance and updates
+
+Use **Settings → Appearance** to choose a colour theme and Light, Dark or Match System. Dockyard displays local Apple Touch Icons, WordPress Site Icons and favicons when available. Control individual project icons from the project context menu.
+
+Use **Settings → Updates → Update Channel** to opt into Pre-release. Stable is the default. Completed versions are published as signed GitHub pre-releases. An explicitly approved promotion makes the same build available to Stable. [GitHub Releases](https://github.com/matthewjrallen/dockyard/releases) · [Release process](RELEASING.md)
 
 ## Database behaviour
 

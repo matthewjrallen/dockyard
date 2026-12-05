@@ -100,11 +100,13 @@ enum WorkflowSheet: Identifiable {
     var refreshing = false
     var hasLoaded = false
     var busy: [String: String] = [:]
+    var openingWebsites = Set<String>()
     var statusOverrides: [String: ProjectStatus] = [:]
     var activity: [ActivityEntry] = []
     var backupRevision = 0
     private var selectedOnce = false
     private var enriched: [String: Project] = [:]
+    let icons: WorkspaceIcons
     private let runner: any CommandRunning
     let coordinator = CriticalOperations.shared
     let log: ActivityLog
@@ -112,6 +114,7 @@ enum WorkflowSheet: Identifiable {
     init(runner: any CommandRunning = ProcessRunner()) {
         self.runner = runner
         let support = URL.applicationSupportDirectory.appending(path: "Dockyard", directoryHint: .isDirectory)
+        icons = WorkspaceIcons(directory: support.appending(path: "Project Icons"))
         log = ActivityLog(location: support.appending(path: "Activity.json"))
     }
 
@@ -182,7 +185,7 @@ enum WorkflowSheet: Identifiable {
             let old = enriched
             let result = try await cli.list()
             let metadata = await Task.detached(priority: .utility) {
-                Dictionary(result.map { project in (project.id, ConfigDocument.versions(project)) }, uniquingKeysWith: { first, _ in first })
+                Dictionary(result.map { project in (project.id, ConfigDocument.summary(project)) }, uniquingKeysWith: { first, _ in first })
             }.value
             var updated: [Project] = []
             var ids = Set<String>()
@@ -191,11 +194,13 @@ enum WorkflowSheet: Identifiable {
                     project.php = config.php
                     project.databaseType = config.databaseType
                     project.databaseVersion = config.databaseVersion
+                    if project.documentRoot.isEmpty { project.documentRoot = config.documentRoot }
                 }
                 if let detail = old[project.id] { project.fillConfiguredVersions(from: detail) }
                 updated.append(project)
             }
             projects = updated
+            icons.request(updated, ddev: cli)
             favourites = Set(updated.filter { PreferenceStore.project($0.id).favourite }.map(\.id))
             if !selectedOnce {
                 selectedOnce = true
@@ -212,6 +217,7 @@ enum WorkflowSheet: Identifiable {
         enriched[project.id] = project
         projects.removeAll { $0.id == project.id }
         projects.append(project)
+        icons.request([project], ddev: cli)
         if PreferenceStore.project(project.id).favourite { favourites.insert(project.id) }
         selection = .project(project.id)
     }
@@ -224,6 +230,7 @@ enum WorkflowSheet: Identifiable {
             guard project.root.path == directory.resolvingSymlinksInPath().path else { throw DockyardError("Choose the DDEV project root.") }
             if !projects.contains(where: { $0.id == project.id }) { projects.append(project) }
             selection = .project(project.id)
+            icons.request([project], ddev: cli)
         } catch { show(error) }
     }
 
@@ -242,7 +249,46 @@ enum WorkflowSheet: Identifiable {
         let detail = try await cli.verify(project, endpoint: endpoint)
         enriched[project.id] = detail
         if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index] = detail }
+        icons.request([detail], ddev: cli)
         return detail
+    }
+
+    func openInVSCode(_ project: Project) async {
+        do { try await ProjectQuickActions.openInEditor(project, open: Desktop.visualStudioCode) }
+        catch { show(error) }
+    }
+
+    func canOpenWebsite(_ project: Project) -> Bool {
+        dependencies.ready && busy[project.id] == nil && !openingWebsites.contains(project.id)
+            && [.running, .stopped, .unknown].contains(status(project))
+    }
+
+    func openWebsite(_ project: Project, useDefaultBrowser: Bool = true) async {
+        guard let cli, canOpenWebsite(project), openingWebsites.insert(project.id).inserted else { return }
+        defer { openingWebsites.remove(project.id) }
+        do {
+            try await ProjectQuickActions.openWebsite(project, confirmStart: {
+                confirmEnvironment("Start " + $0.name + "?", detail: "Dockyard will open its website once DDEV has started.", button: "Start and Open")
+            }, inspect: { try await details(project) }, start: {
+                let token = try coordinator.acquire([project.id])
+                busy[project.id] = "Start"
+                statusOverrides[project.id] = .starting
+                defer {
+                    busy.removeValue(forKey: project.id)
+                    statusOverrides.removeValue(forKey: project.id)
+                    coordinator.release(token)
+                }
+                try await runLifecycle(.start, project: project, cli: cli, onlyIfStopped: true)
+                let latest = try await details(project)
+                await diagnoseAfterLifecycle(.start, project: latest)
+                activity = await log.entries()
+                backupRevision += 1
+                return latest
+            }, open: useDefaultBrowser ? Desktop.browseInDefaultBrowser : Desktop.browse)
+        } catch {
+            activity = await log.entries()
+            show(error)
+        }
     }
 
     func perform(_ action: Lifecycle, on targets: [Project]) async {
@@ -259,25 +305,38 @@ enum WorkflowSheet: Identifiable {
         await withOperation(targets, name: name, status: action.progress) {
             var failures: [String] = []
             for project in targets {
-                let since = Date()
-                do {
-                    let result = try await cli.perform(action, project: project)
-                    let output = [result.stdout, result.stderr].filter { !$0.isEmpty }.joined(separator: "\n")
-                    await log.record(project: project.name, operation: name, since: since, status: .succeeded, output: output, command: "ddev " + action.rawValue)
-                } catch {
-                    failures.append(project.name + "  " + error.localizedDescription)
-                    await log.record(project: project.name, operation: name, since: since, status: .failed,
-                                     output: [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion ?? ""].joined(separator: "\n"),
-                                     command: "ddev " + action.rawValue)
-                }
-                _ = try? await details(project)
-                if [.start, .restart].contains(action), UserDefaults.standard.bool(forKey: "environmentDiagnoseOnStart") {
-                    await diagnose(project, lightweight: true)
-                }
+                do { try await runLifecycle(action, project: project, cli: cli) }
+                catch { failures.append(project.name + "  " + error.localizedDescription) }
+                let latest = try? await details(project)
+                await diagnoseAfterLifecycle(action, project: latest ?? project)
             }
             if !failures.isEmpty {
                 throw DockyardError("Some project operations failed.", detail: failures.joined(separator: "\n") + "\nSee Activity Log for command output.")
             }
+        }
+    }
+
+    private func runLifecycle(_ action: Lifecycle, project: Project, cli: DDEV, onlyIfStopped: Bool = false) async throws {
+        let name = action.rawValue.capitalized
+        let command = "ddev " + action.rawValue
+        let since = Date()
+        do {
+            let endpoint = try await cli.docker.requireLocal()
+            if onlyIfStopped, try await cli.verify(project, endpoint: endpoint).status != .stopped { return }
+            let result = try await cli.perform(action, project: project, endpoint: endpoint)
+            let output = [result.stdout, result.stderr].filter { !$0.isEmpty }.joined(separator: "\n")
+            await log.record(project: project.name, operation: name, since: since, status: .succeeded, output: output, command: command)
+        } catch {
+            await log.record(project: project.name, operation: name, since: since, status: .failed,
+                             output: [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion ?? ""].joined(separator: "\n"),
+                             command: command)
+            throw error
+        }
+    }
+
+    private func diagnoseAfterLifecycle(_ action: Lifecycle, project: Project) async {
+        if [.start, .restart].contains(action), UserDefaults.standard.bool(forKey: "environmentDiagnoseOnStart") {
+            await diagnose(project, lightweight: true)
         }
     }
 
@@ -341,7 +400,7 @@ struct ConfigDocument: Identifiable, Sendable {
         }
     }
 
-    static func versions(_ project: Project) -> (php: String, databaseType: String, databaseVersion: String) {
+    static func summary(_ project: Project) -> (php: String, databaseType: String, databaseVersion: String, documentRoot: String) {
         let documents = (try? load(project, onlySettings: true)) ?? []
         var values: [String: String] = [:]
         for document in documents where document.url.lastPathComponent.hasPrefix("config.") {
@@ -351,6 +410,7 @@ struct ConfigDocument: Identifiable, Sendable {
                bytes.starts(with: EnvironmentService.marker),
                let payload = try? JSONSerialization.jsonObject(with: Data(bytes.dropFirst(EnvironmentService.marker.count))) as? [String: Any] {
                 if let php = payload["php_version"] as? String { values["php_version"] = php }
+                if let docroot = payload["docroot"] as? String { values["docroot"] = docroot }
                 if let database = payload["database"] as? [String: Any] {
                     values["type"] = ProjectJSON.text(database["type"])
                     values["version"] = ProjectJSON.text(database["version"])
@@ -367,10 +427,10 @@ struct ConfigDocument: Identifiable, Sendable {
                 let value = parts[1].split(separator: "#", maxSplits: 1).first?.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"'"))) ?? ""
                 if line.first?.isWhitespace != true {
                     database = key == "database" && value.isEmpty
-                    if key == "php_version" { values[key] = value }
+                    if ["php_version", "docroot"].contains(key) { values[key] = value }
                 } else if database && ["type", "version"].contains(key) { values[key] = value }
             }
         }
-        return (values["php_version"] ?? "", values["type"] ?? "", values["version"] ?? "")
+        return (values["php_version"] ?? "", values["type"] ?? "", values["version"] ?? "", values["docroot"] ?? "")
     }
 }

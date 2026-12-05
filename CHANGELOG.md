@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1
+
+- Open a project root in Visual Studio Code or open its verified DDEV website directly from project details. Dockyard can start stopped projects before opening the site.
+- Identify projects by their local Apple Touch Icon, WordPress Site Icon or favicon, with cached thumbnails and optional managed custom images.
+- Choose Cinder, Fern, Tidal, Amethyst, Carbon or System in Appearance settings. Match macOS appearance or choose Light or Dark independently.
+- Select Stable or Pre-release in Updates. Completed updates publish as signed GitHub pre-releases with a verified Sparkle appcast.
+
 ## 1.2.0
 
 - Edit existing DDEV projects with native General, PHP, Web Server, Database, Node.js and Advanced configuration controls.

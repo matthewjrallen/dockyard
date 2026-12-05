@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ProjectDetail: View {
+    @Environment(\.dockyardPalette) private var palette
     @Bindable var model: WorkspaceModel
     let project: Project
     @State private var detail: Project?
@@ -24,8 +25,8 @@ struct ProjectDetail: View {
                     } label: {
                         Text(tab.rawValue).font(.callout.weight(model.detailTab == tab ? .semibold : .regular))
                             .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(model.detailTab == tab ? Color.harbour.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                            .foregroundStyle(model.detailTab == tab ? Color.harbour : .secondary)
+                            .background(model.detailTab == tab ? palette.selected.opacity(palette.native ? 0.20 : 1) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .foregroundStyle(model.detailTab == tab ? palette.accent : palette.secondaryText)
                     }.buttonStyle(.plain)
                 }
                 Spacer()
@@ -36,7 +37,7 @@ struct ProjectDetail: View {
                 Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
                     .padding(.horizontal, 24).padding(.top, 10)
             }
-            content
+            content.scrollContentBackground(palette.native ? .automatic : .hidden)
         }
         .task(id: project.status) { await load() }
     }
@@ -53,14 +54,12 @@ struct ProjectDetail: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "shippingbox.fill").font(.system(size: 24))
-                    .foregroundStyle(Color.harbour)
-                    .frame(width: 50, height: 50)
-                    .background(Color.harbour.opacity(0.11), in: RoundedRectangle(cornerRadius: 12))
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(alignment: .center, spacing: 12) {
+                ProjectMark(image: model.icons.images[project.id], size: 50)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(project.name).font(.system(size: 29, weight: .semibold)).tracking(-0.5)
+                        .lineLimit(1).truncationMode(.middle).help(project.name)
                     HStack(spacing: 8) {
                         StatusChip(status: model.status(project))
                         Text(project.type).foregroundStyle(.secondary).font(.subheadline)
@@ -73,27 +72,44 @@ struct ProjectDetail: View {
                 Spacer()
                 if let operation = model.busy[project.id] {
                     ProgressView().controlSize(.small)
-                    Text(operation).font(.caption).foregroundStyle(.secondary)
-                }
-                if project.status == .running {
-                    Button { operate(.stop) } label: { Label("Stop", systemImage: "stop.fill") }.disabled(busy)
-                    Button { operate(.restart) } label: { Label("Restart", systemImage: "arrow.clockwise") }.disabled(busy)
-                } else {
-                    Button { operate(.start) } label: { Label("Start", systemImage: "play.fill") }
-                        .buttonStyle(.borderedProminent).disabled(busy || project.status == .unavailable || !model.dependencies.ready)
+                    Text(operation).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Button { TerminalSessions.shared.toggle(project.id) } label: {
                     Image(systemName: "terminal").accessibilityLabel("Toggle Integrated Terminal")
                 }.help("Toggle Integrated Terminal")
-                Menu { ProjectActions(model: model, project: current) } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Project Actions") }
-                    .menuStyle(.borderlessButton).fixedSize()
+                Menu { ProjectActions(model: model, project: current) } label: {
+                    Image(systemName: "ellipsis.circle").accessibilityLabel("Project Actions")
+                }.menuStyle(.borderlessButton).fixedSize()
             }
-            if let url = current.primaryURL {
-                Button {
-                    Task { do { try await Desktop.browse(url) } catch { model.show(error) } }
-                } label: { Label(url.absoluteString, systemImage: "arrow.up.right.square") }.buttonStyle(.link)
+            ViewThatFits(in: .horizontal) {
+                actionRow(compact: false)
+                actionRow(compact: true)
             }
         }
+    }
+
+    private func actionRow(compact: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button { Task { await model.openInVSCode(project) } } label: {
+                Label("Open in VS Code", systemImage: "chevron.left.forwardslash.chevron.right")
+            }.accessibilityLabel("Open in VS Code").help("Open the project folder in Visual Studio Code")
+            Button { Task { await model.openWebsite(project) } } label: {
+                Label("Open Website", systemImage: "arrow.up.right.square")
+            }.buttonStyle(.borderedProminent)
+                .accessibilityLabel("Open Website")
+                .disabled(!model.canOpenWebsite(project))
+                .help(project.status == .stopped ? "Start the project and open its website" : current.primaryURL?.absoluteString ?? "Open the site in your default browser")
+            Divider().frame(height: 15).padding(.horizontal, 3)
+            if project.status == .running {
+                Button { operate(.stop) } label: { Label("Stop", systemImage: "stop.fill") }.disabled(busy).help("Stop Project")
+                Button { operate(.restart) } label: { Label("Restart", systemImage: "arrow.clockwise") }.disabled(busy).help("Restart Project")
+            } else {
+                Button { operate(.start) } label: { Label("Start", systemImage: "play.fill") }
+                    .disabled(busy || project.status == .unavailable || !model.dependencies.ready).help("Start Project")
+            }
+        }
+        .labelStyle(ProjectActionLabelStyle(compact: compact))
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     @ViewBuilder private var content: some View {
@@ -108,6 +124,15 @@ struct ProjectDetail: View {
     }
 
     private func operate(_ action: Lifecycle) { Task { await model.perform(action, on: [project]) } }
+}
+
+private struct ProjectActionLabelStyle: LabelStyle {
+    let compact: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if compact { configuration.icon }
+        else { Label(configuration).labelStyle(.titleAndIcon) }
+    }
 }
 
 struct InfoField: View {
@@ -138,15 +163,11 @@ struct OverviewPanel: View {
 
     var body: some View {
         Form {
-            Section("Environment actions") {
-                HStack {
-                    Button("Change PHP Version…") { model.detailTab = .configuration }
-                    Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(model.busy[project.id] != nil)
-                    Button("Open in VS Code") { openVSCode() }
-                    Button("Edit Configuration") { model.detailTab = .configuration }
-                    Button("Run Diagnostics") {
-                        model.detailTab = .diagnostics
-                        Task { await model.diagnose(project) }
+            ThemedFormSection("Environment actions") {
+                ViewThatFits(in: .horizontal) {
+                    HStack { environmentButtons }.fixedSize(horizontal: true, vertical: false)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), alignment: .leading)]) {
+                        environmentButtons
                     }
                 }
                 LabeledContent("Runtime Xdebug") {
@@ -165,13 +186,13 @@ struct OverviewPanel: View {
                     if let size = report.diskUsage { LabeledContent("Project files scanned", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
                 }
             }
-            Section("Project") {
+            ThemedFormSection("Project") {
                 InfoField(label: "Project root", value: project.root.path)
                 InfoField(label: "Document root", value: project.documentRoot.isEmpty ? "." : project.documentRoot)
                 InfoField(label: "Hostnames", value: project.hostnames.joined(separator: ", "))
                 InfoField(label: "Services", value: project.services.joined(separator: ", "))
             }
-            Section("Effective DDEV configuration") {
+            ThemedFormSection("Effective DDEV configuration") {
                 InfoField(label: "PHP", value: project.php)
                 InfoField(label: "Node.js", value: project.node)
                 InfoField(label: "Database", value: project.databaseLabel)
@@ -179,14 +200,14 @@ struct OverviewPanel: View {
                 InfoField(label: "Xdebug on startup", value: project.xdebug == "1" ? "Enabled" : project.xdebug == "0" ? "Disabled" : project.xdebug)
             }
             if project.status == .running {
-                Section("Running services") {
+                ThemedFormSection("Running services") {
                     InfoField(label: "PHP", value: php)
                     InfoField(label: "Node.js", value: node)
                     InfoField(label: "Database client", value: engine)
                 }
             }
             if !project.databaseConnection.isEmpty {
-                Section("Database connection") {
+                ThemedFormSection("Database connection") {
                     InfoField(label: "Container host", value: project.databaseConnection["host"] ?? "")
                     InfoField(label: "Container port", value: project.databaseConnection["dbPort"] ?? "")
                     InfoField(label: "Database", value: project.databaseConnection["dbname"] ?? "")
@@ -198,9 +219,13 @@ struct OverviewPanel: View {
         .task(id: project.status) { await runtime() }
     }
 
-    private func openVSCode() {
-        Task {
-            do { try await Desktop.visualStudioCode(project.root) } catch { model.show(error) }
+    @ViewBuilder private var environmentButtons: some View {
+        Button("Change PHP Version…") { model.detailTab = .configuration }
+        Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(model.busy[project.id] != nil)
+        Button("Edit Configuration") { model.detailTab = .configuration }
+        Button("Run Diagnostics") {
+            model.detailTab = .diagnostics
+            Task { await model.diagnose(project) }
         }
     }
 
@@ -255,6 +280,7 @@ struct OverviewPanel: View {
 }
 
 struct RawConfigurationPanel: View {
+    @Environment(\.dockyardPalette) private var palette
     let model: WorkspaceModel
     let project: Project
     @State private var documents: [ConfigDocument] = []
@@ -289,7 +315,7 @@ struct RawConfigurationPanel: View {
                 ScrollView([.horizontal, .vertical]) {
                     Text(highlight(document.yaml)).font(.system(.callout, design: .monospaced))
                         .textSelection(.enabled).padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                }.background(Color.panel, in: RoundedRectangle(cornerRadius: 9)).padding([.horizontal, .bottom], 21)
+                }.background(palette.elevated, in: RoundedRectangle(cornerRadius: 9)).padding([.horizontal, .bottom], 21)
             }
         }.task { await load() }
     }
@@ -316,7 +342,7 @@ struct RawConfigurationPanel: View {
                 output.append(part)
             } else if let colon = line.firstIndex(of: ":") {
                 var key = AttributedString(String(line[...colon]))
-                key.foregroundColor = .harbour
+                key.foregroundColor = palette.accent
                 output.append(key)
                 output.append(AttributedString(String(line[line.index(after: colon)...])))
             } else { output.append(AttributedString(String(line))) }
@@ -327,6 +353,7 @@ struct RawConfigurationPanel: View {
 }
 
 struct LogsPanel: View {
+    @Environment(\.dockyardPalette) private var palette
     let model: WorkspaceModel
     let project: Project
     @State private var service = "web"
@@ -348,7 +375,7 @@ struct LogsPanel: View {
                 Text(output.isEmpty ? (project.status == .running ? "No output." : "Start the project to view service logs.") : output)
                     .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(13)
-            }.background(Color.panel, in: RoundedRectangle(cornerRadius: 9))
+            }.background(palette.elevated, in: RoundedRectangle(cornerRadius: 9))
         }.padding(20).task(id: service) { await load() }
     }
 

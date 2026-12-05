@@ -15,10 +15,10 @@ struct StatusChip: View {
     let status: ProjectStatus
     var colour: Color {
         switch status {
-        case .running: .green
-        case .starting, .stopping, .restarting: .orange
-        case .error, .unavailable: .red
-        default: .secondary
+        case .running: DockyardPalette.running
+        case .starting, .stopping, .restarting: DockyardPalette.warning
+        case .error, .unavailable: DockyardPalette.error
+        default: DockyardPalette.stopped
         }
     }
     var body: some View {
@@ -42,19 +42,21 @@ struct TinyStatusStyle: LabelStyle {
 }
 
 struct AppMark: View {
+    @Environment(\.dockyardPalette) private var palette
     var size: CGFloat
     var body: some View {
         Group {
             if let url = Bundle.main.url(forResource: "Dockyard-Icon", withExtension: "png"), let image = NSImage(contentsOf: url) {
                 Image(nsImage: image).resizable()
             } else {
-                Image(systemName: "shippingbox.fill").resizable().scaledToFit().foregroundStyle(Color.harbour)
+                Image(systemName: "shippingbox.fill").resizable().scaledToFit().foregroundStyle(palette.accent)
             }
         }.frame(width: size, height: size)
     }
 }
 
 struct WorkspaceView: View {
+    @Environment(\.dockyardPalette) private var palette
     @Bindable var model: WorkspaceModel
     @AppStorage("projectRefresh") private var refreshInterval = 20
     @AppStorage("confirmStopAll") private var confirmStop = true
@@ -81,10 +83,9 @@ struct WorkspaceView: View {
                 if terminalProject.map({ terminals.visible($0.id) && terminals.maximised.contains($0.id) }) != true { detail }
                 TerminalDeck(model: model, terminals: terminals, project: terminalProject, windowVisible: windowVisible)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+                .background { ThemeBackground(palette: palette).ignoresSafeArea() }
         }
         .navigationSplitViewStyle(.balanced)
-        .tint(.harbour)
         .background(WindowTracking(isVisible: $windowVisible))
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -188,50 +189,78 @@ struct WorkspaceView: View {
                 Spacer()
             }.padding(.horizontal, 15).padding(.top, 13).padding(.bottom, 9)
 
-            List(selection: $model.selection) {
-                Section("Workspace") {
+            List(selection: palette.native ? $model.selection : nil) {
+                Section {
                     row(.all, count: model.projects.count)
                     row(.running, count: model.projects.filter { $0.status == .running }.count)
                     row(.stopped)
                     row(.favourites)
-                }
-                Section("Utilities") {
+                } header: { sidebarHeading("Workspace") }
+                Section {
                     row(.resources)
                     row(.activity)
-                }
+                } header: { sidebarHeading("Utilities") }
                 Section {
-                        ForEach(model.projects.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { project in
-                            if showStopped || project.status != .stopped {
-                                Label(project.name, systemImage: "shippingbox").tag(WorkspacePage.project(project.id))
-                                    .contextMenu { ProjectActions(model: model, project: project) }
+                    ForEach(model.projects.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { project in
+                        if showStopped || project.status != .stopped {
+                            let page = WorkspacePage.project(project.id)
+                            ThemedNavigationRow(selected: model.selection == page, select: { model.selection = page }) {
+                                HStack(spacing: 8) {
+                                    ProjectMark(image: model.icons.images[project.id], size: 18)
+                                    Text(project.name).foregroundStyle(palette.primaryText).lineLimit(1).truncationMode(.middle)
+                                    Spacer(minLength: 2)
+                                    let status = model.status(project)
+                                    Image(systemName: status == .error || status == .unavailable ? "exclamationmark.circle.fill" : "circle.fill")
+                                        .font(.system(size: 7))
+                                        .foregroundStyle(StatusChip(status: status).colour)
+                                        .accessibilityLabel(status.rawValue)
+                                }
                             }
+                            .tag(page)
+                            .contextMenu { ProjectActions(model: model, project: project) }
                         }
+                    }
                 } header: {
                     HStack {
-                        Text("Projects")
+                        sidebarHeading("Projects")
                         Spacer()
                         Button { model.sheet = .newProject } label: { Image(systemName: "plus") }
                             .buttonStyle(.borderless).help("New Project")
                             .disabled(!model.dependencies.ready || model.coordinator.active)
                     }
                 }
-            }.listStyle(.sidebar)
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(palette.native ? .automatic : .hidden)
             Divider()
             HStack(spacing: 7) {
-                Circle().fill(model.dependencies.ready ? .green : .orange).frame(width: 6, height: 6)
+                Circle().fill(model.dependencies.ready ? DockyardPalette.running : DockyardPalette.warning).frame(width: 6, height: 6)
                 Text(model.dependencies.ready ? "Local engine ready" : model.refreshing ? "Checking environment…" : "Setup required")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 4)
                 SettingsLink { Image(systemName: "gearshape").accessibilityLabel("Settings") }.buttonStyle(.borderless)
             }.padding(13)
         }
+        .background {
+            if !palette.native { palette.sidebar.ignoresSafeArea() }
+        }
+    }
+
+    private func sidebarHeading(_ title: String) -> some View {
+        Text(title).foregroundStyle(palette.native ? palette.secondaryText : palette.accent)
     }
 
     private func row(_ page: WorkspacePage, count: Int? = nil) -> some View {
-        HStack {
-            Label(page.title, systemImage: page.icon)
-            Spacer()
-            if let count, count > 0 { Text(count.formatted()).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+        ThemedNavigationRow(selected: model.selection == page, select: { model.selection = page }) {
+            HStack(spacing: 8) {
+                Label {
+                    Text(page.title).foregroundStyle(palette.primaryText)
+                } icon: {
+                    Image(systemName: page.icon).foregroundStyle(palette.accent).frame(width: 18)
+                }
+                Spacer()
+                if let count, count > 0 { Text(count.formatted()).font(.caption.monospacedDigit()).foregroundStyle(palette.secondaryText) }
+            }
         }.tag(page)
     }
 
@@ -277,7 +306,7 @@ struct WorkspaceView: View {
                 Spacer()
             } else {
                 HStack(spacing: 12) {
-                    MetricCard(label: "Registered", value: model.projects.count.formatted(), icon: "square.stack.3d.up", color: .harbour)
+                    MetricCard(label: "Registered", value: model.projects.count.formatted(), icon: "square.stack.3d.up", color: palette.accent)
                     MetricCard(label: "Running", value: model.projects.filter { $0.status == .running }.count.formatted(), icon: "play.circle", color: .green)
                     MetricCard(label: "Favourites", value: model.favourites.count.formatted(), icon: "star", color: .orange)
                 }
@@ -310,7 +339,7 @@ struct WorkspaceView: View {
                     Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
                 }
             }.padding(8).frame(maxWidth: 260)
-                .background(Color.panel, in: RoundedRectangle(cornerRadius: 8))
+                .background(palette.elevated, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
             Picker("Project type", selection: $model.typeFilter) {
                 Text("All types").tag("")
@@ -329,10 +358,14 @@ struct WorkspaceView: View {
         Table(of: Project.self, selection: $model.selectedRows) {
             TableColumn("Project") { project in
                 HStack(spacing: 8) {
-                    Image(systemName: model.favourites.contains(project.id) ? "star.fill" : "shippingbox")
-                        .foregroundStyle(model.favourites.contains(project.id) ? .orange : .harbour)
+                    ProjectMark(image: model.icons.images[project.id], size: 25)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(project.name).fontWeight(.medium)
+                        HStack(spacing: 5) {
+                            Text(project.name).fontWeight(.medium)
+                            if model.favourites.contains(project.id) {
+                                Image(systemName: "star.fill").font(.caption2).foregroundStyle(.orange).accessibilityLabel("Favourite")
+                            }
+                        }
                         Text(project.root.path).foregroundStyle(.secondary).font(.caption).lineLimit(1).truncationMode(.middle).help(project.root.path)
                     }
                 }.padding(.vertical, 5)
@@ -344,8 +377,9 @@ struct WorkspaceView: View {
             TableColumn("Website") { project in
                 if let url = project.primaryURL {
                     Button(url.host() ?? url.absoluteString) {
-                        Task { do { try await Desktop.browse(url) } catch { model.show(error) } }
-                    }.buttonStyle(.link).lineLimit(1).help(url.absoluteString)
+                        Task { await model.openWebsite(project, useDefaultBrowser: false) }
+                    }.buttonStyle(.link).foregroundStyle(palette.accent).lineLimit(1).help(url.absoluteString)
+                        .disabled(!model.canOpenWebsite(project))
                 } else { Text("—").foregroundStyle(.secondary) }
             }.width(min: 95, ideal: 160)
         } rows: {
@@ -362,12 +396,15 @@ struct WorkspaceView: View {
         } primaryAction: { selection in
             if let id = selection.first { model.selection = .project(id) }
         }
+        .scrollContentBackground(palette.native ? .automatic : .hidden)
+        .background(palette.elevated)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
     }
 }
 
 struct PageHeading: View {
+    @Environment(\.dockyardPalette) private var palette
     let title: String
     let subtitle: String
     var body: some View {
@@ -379,6 +416,7 @@ struct PageHeading: View {
 }
 
 struct MetricCard: View {
+    @Environment(\.dockyardPalette) private var palette
     let label: String
     let value: String
     let icon: String
@@ -388,12 +426,13 @@ struct MetricCard: View {
             Label(label, systemImage: icon).font(.subheadline.weight(.medium)).foregroundStyle(color)
             Text(value).font(.system(size: 25, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.panel, in: RoundedRectangle(cornerRadius: 10))
+            .background(palette.elevated, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
     }
 }
 
 struct SetupView: View {
+    @Environment(\.dockyardPalette) private var palette
     var model: WorkspaceModel
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -417,7 +456,7 @@ struct SetupView: View {
                 SettingsLink { Text("Open Settings") }
             }
         }.padding(21).frame(maxWidth: 630, alignment: .leading)
-            .background(Color.panel, in: RoundedRectangle(cornerRadius: 13))
+            .background(palette.elevated, in: RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.quaternary))
     }
 
@@ -448,7 +487,7 @@ struct ProjectActions: View {
         Button("Stop") { operate(.stop) }.disabled(busy || project.status != .running)
         Button("Restart") { operate(.restart) }.disabled(busy || project.status != .running)
         Divider()
-        Button("Open Website") { open(project.primaryURL) }.disabled(project.primaryURL == nil)
+        Button("Open Website") { Task { await model.openWebsite(project, useDefaultBrowser: false) } }.disabled(!model.canOpenWebsite(project))
         Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(busy)
         Button("Open Mailpit") { open(project.mailpit) }.disabled(project.mailpit == nil || project.status != .running)
         Button("Open in Editor") { Task { do { try await Desktop.editor(project.root) } catch { model.show(error) } } }
@@ -459,6 +498,14 @@ struct ProjectActions: View {
         Button("Copy Directory Path") { Desktop.copy(project.root.path) }
         Button("View Project Logs") { model.selection = .project(project.id); model.detailTab = .logs }
         Button(model.favourites.contains(project.id) ? "Remove from Favourites" : "Add to Favourites") { model.toggleFavourite(project) }
+        Divider()
+        Button("Refresh Project Icon") { model.icons.request([project], ddev: model.cli, force: true) }
+        Button("Choose Custom Icon…") {
+            Task { do { try await model.icons.choose(project) } catch { model.show(error) } }
+        }
+        Button("Reset to Automatic Icon") {
+            Task { do { try await model.icons.reset(project, ddev: model.cli) } catch { model.show(error) } }
+        }
     }
     private func operate(_ action: Lifecycle) { Task { await model.perform(action, on: [project]) } }
     private func open(_ url: URL?) {

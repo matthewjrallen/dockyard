@@ -9,6 +9,7 @@ enum CreationStep: String, CaseIterable {
 
 struct ProjectWizard: View {
     let model: WorkspaceModel
+    @Environment(\.dockyardPalette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var plan = CreationPlan()
     @State private var capabilities: CreationCapabilities?
@@ -74,7 +75,7 @@ struct ProjectWizard: View {
                         ForEach(Array(steps.enumerated()), id: \.element) { index, item in
                             Text("\(index + 1)  \(item.rawValue)")
                                 .font(.caption.weight(item == step ? .semibold : .regular))
-                                .foregroundStyle(item == step ? Color.harbour : Color.secondary)
+                                .foregroundStyle(item == step ? palette.accent : Color.secondary)
                         }
                     }
                 }
@@ -93,7 +94,6 @@ struct ProjectWizard: View {
             footer.padding(16)
         }
         .frame(width: 700, height: 605)
-        .tint(.harbour)
         .interactiveDismissDisabled(running != nil)
         .task(id: loadAttempt) { await load() }
         .sheet(item: $presetEditor) { entry in
@@ -113,13 +113,13 @@ struct ProjectWizard: View {
                     if capabilities.types.contains(kind == "static" ? "php" : kind) {
                         Button { chooseType(kind) } label: {
                             HStack {
-                                Image(systemName: symbol).foregroundStyle(Color.harbour).frame(width: 25)
+                                Image(systemName: symbol).foregroundStyle(palette.accent).frame(width: 25)
                                 VStack(alignment: .leading) {
                                     Text(name).fontWeight(.medium)
                                     Text(detail).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                if plan.preset.kind == kind { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.harbour) }
+                                if plan.preset.kind == kind { Image(systemName: "checkmark.circle.fill").foregroundStyle(palette.accent) }
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }

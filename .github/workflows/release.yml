@@ -1,38 +1,76 @@
 name: Publish Dockyard
 
 on:
+  push:
+    tags: ['v*']
+  release:
+    types: [edited, released]
   workflow_dispatch:
     inputs:
-      version:
-        description: Stable semantic version
+      action:
+        description: Publish a pre-release, promote an approved release, or sync GitHub channel flags
         required: true
-        type: string
-      build:
-        description: Monotonically increasing build number
+        type: choice
+        options: [publish, promote, sync]
+      tag:
+        description: Existing semantic release tag (for example v1.2.1)
         required: true
         type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: dockyard-stable-release
+  group: dockyard-release-and-appcast
   cancel-in-progress: false
 
 jobs:
   release:
+    if: github.event_name != 'release' || github.event.release.draft == false
     runs-on: macos-15
     environment: production
     env:
       GH_TOKEN: ${{ secrets.DOCKYARD_RELEASE_TOKEN }}
       DOCKYARD_SIGN_IDENTITY: ${{ vars.DOCKYARD_SIGN_IDENTITY }}
-      DOCKYARD_VERSION_INPUT: ${{ inputs.version }}
-      DOCKYARD_BUILD_INPUT: ${{ inputs.build }}
+      RELEASE_ACTION: ${{ inputs.action || (github.event_name == 'release' && 'sync') || 'publish' }}
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
+      CI_ARTIFACT_TOKEN: ${{ github.token }}
     steps:
+      - name: Validate release action
+        id: release
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            if [[ "$RELEASE_ACTION" == sync ]]; then
+              echo "Ignoring a tag outside the managed Sparkle releases."
+              exit 0
+            fi
+            echo "::error::Provide a valid semantic release tag."
+            exit 1
+          fi
+          if [[ "$RELEASE_ACTION" == publish ]]; then
+            ref="refs/tags/$RELEASE_TAG"
+          else
+            ref="refs/heads/main"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        if: steps.release.outputs.ref != ''
         with:
+          ref: ${{ steps.release.outputs.ref }}
           persist-credentials: false
+      - name: Restore signed staging files from an earlier attempt
+        if: steps.release.outputs.ref != '' && env.RELEASE_ACTION == 'publish' && github.run_attempt > 1
+        run: |
+          name="Dockyard-${RELEASE_TAG#v}"
+          count=$(GH_TOKEN="$CI_ARTIFACT_TOKEN" gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq "[.artifacts[] | select(.name == \"signed-$name\" and .expired == false)] | length")
+          if [[ "$count" -gt 0 ]]; then
+            GH_TOKEN="$CI_ARTIFACT_TOKEN" gh run download "$GITHUB_RUN_ID" --name "signed-$name" --dir "dist/$name"
+          fi
       - name: Configure Developer ID and notarisation
+        if: steps.release.outputs.ref != '' && env.RELEASE_ACTION == 'publish'
         env:
           DOCKYARD_DEVELOPER_P12: ${{ secrets.DOCKYARD_DEVELOPER_P12 }}
           DOCKYARD_P12_PASSWORD: ${{ secrets.DOCKYARD_P12_PASSWORD }}
@@ -44,7 +82,7 @@ jobs:
           for setting in DOCKYARD_SIGN_IDENTITY DOCKYARD_DEVELOPER_P12 DOCKYARD_P12_PASSWORD \
             DOCKYARD_NOTARY_KEY_P8 DOCKYARD_NOTARY_KEY_ID DOCKYARD_NOTARY_ISSUER; do
             if [[ -z "${!setting}" ]]; then
-              echo "::error::Missing stable release configuration $setting."
+              echo "::error::Missing release configuration $setting."
               exit 1
             fi
           done
@@ -64,13 +102,24 @@ jobs:
           xcrun notarytool store-credentials dockyard-ci --keychain "$keychain" --key "$stage/notary.p8" --key-id "$DOCKYARD_NOTARY_KEY_ID" --issuer "$DOCKYARD_NOTARY_ISSUER"
           security default-keychain -d user -s "$keychain"
           echo "DOCKYARD_NOTARY_PROFILE=dockyard-ci" >> "$GITHUB_ENV"
-      - name: Build, sign, and publish
+      - name: Publish or reconcile the signed update
+        if: steps.release.outputs.ref != ''
         env:
           DOCKYARD_SPARKLE_PRIVATE_KEY: ${{ secrets.DOCKYARD_SPARKLE_PRIVATE_KEY }}
         run: |
-          test -n "$GH_TOKEN"
-          test -n "$DOCKYARD_SPARKLE_PRIVATE_KEY"
-          scripts/release.sh "$DOCKYARD_VERSION_INPUT" --build "$DOCKYARD_BUILD_INPUT" --publish
+          if [[ -z "$GH_TOKEN" || -z "$DOCKYARD_SPARKLE_PRIVATE_KEY" ]]; then
+            echo "::error::The production release token and Sparkle signing key are required."
+            exit 1
+          fi
+          scripts/release.sh "${RELEASE_TAG#v}" "--$RELEASE_ACTION"
+      - name: Preserve signed staging files for recovery
+        if: failure() && env.RELEASE_ACTION == 'publish'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-Dockyard-${{ steps.release.outputs.version }}
+          path: dist/Dockyard-${{ steps.release.outputs.version }}/
+          if-no-files-found: ignore
+          overwrite: true
       - name: Clean up release keychain
         if: always()
         run: |
