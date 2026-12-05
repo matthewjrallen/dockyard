@@ -4,7 +4,7 @@
 
 Dockyard uses Sparkle 2.10.1 through Swift Package Manager in Xcode. The released app reads its repository URL, feed URL and public EdDSA key from [Config/Info.plist](Config/Info.plist). The bundle identifier is `io.github.matthewjrallen.dockyard`.
 
-The GitHub repository is [matthewjrallen/launchpad](https://github.com/matthewjrallen/launchpad). GitHub Pages deploys the root of the `gh-pages` branch. It contains `.nojekyll` and `appcast.xml`. Sparkle fetches the [stable appcast](https://matthewallen.me/launchpad/appcast.xml) over HTTPS. The appcast contains stable releases with embedded Markdown notes and signed ZIP enclosures. GitHub Releases hosts the ZIP, DMG and checksums.
+The GitHub repository is [matthewjrallen/dockyard](https://github.com/matthewjrallen/dockyard). GitHub Pages deploys the root of the `gh-pages` branch. It contains `.nojekyll` and `appcast.xml`. Sparkle fetches the [stable appcast](https://matthewallen.me/dockyard/appcast.xml) over HTTPS. The appcast contains stable releases with embedded Markdown notes and signed ZIP enclosures. GitHub Releases hosts the ZIP, DMG and checksums.
 
 If you need to restore Pages, choose **Settings → Pages → Deploy from a branch → gh-pages → / (root)**. Restore the most recent verified appcast from branch history. For a fresh feed with no stable release history, copy [the empty template](Config/empty-appcast.xml) to `appcast.xml` and sign it before pushing. [GitHub Pages publishing sources](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
@@ -79,6 +79,6 @@ GitHub prereleases use distinct tags such as `v1.2.0-preview.1`. Publish preview
 | Signing and notes | Sparkle tools sign both the feed and ZIP. The feed embeds Markdown, and separate signing identities are used for personal and official distribution. | Sparkle signs both with Dockyard’s own EdDSA key. The stable script retains earlier entries and embeds Markdown. |
 | Release | Distil’s stable workflow is tag-driven and assigns an increasing CI build number. It verifies the published DMG, ZIP and checksum file before deploying Pages. | Dockyard uses an explicitly dispatched workflow and committed integer build numbers. It keeps its existing asset names and verifies every public file before updating Pages. |
 
-## Rename the GitHub repository
+## Preserve the published feed URL
 
-Rename the repository through **Settings → General → Repository name** when you are ready. Set each clone’s origin to `https://github.com/matthewjrallen/dockyard.git` after GitHub confirms the new slug. Before distributing builds that use the current feed, either complete the rename, reconfigure Pages, and update the repository and feed in `Config/Info.plist`, or arrange for the old `/launchpad/appcast.xml` URL to remain reachable over HTTPS with the same signed feed. Installed apps continue using their embedded feed URL. GitHub treats project Pages URLs separately from repository redirects. [GitHub repository renaming](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
+The repository was renamed from `launchpad` to `dockyard` before a build with the stable feed was released. Once a Sparkle-configured build is distributed, keep its embedded appcast URL serving the signed feed. GitHub redirects repository URLs after renames. Project Pages URLs require separate handling. [GitHub repository renaming](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)

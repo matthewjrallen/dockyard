@@ -16,7 +16,7 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticTermination</key><false/>
     <key>NSSupportsSuddenTermination</key><false/>
-    <key>SUFeedURL</key><string>https://matthewallen.me/launchpad/appcast.xml</string>
+    <key>SUFeedURL</key><string>https://matthewallen.me/dockyard/appcast.xml</string>
     <key>SUPublicEDKey</key><string>YJHshS2SYgBN7gYFg0qA7Kkh22raLwAe20lp1Cicvzo=</string>
     <key>SUVerifyUpdateBeforeExtraction</key><true/>
     <key>SURequireSignedFeed</key><true/>
@@ -25,6 +25,6 @@
     <key>SUAllowsAutomaticUpdates</key><true/>
     <key>SUAutomaticallyUpdate</key><false/>
     <key>SUEnableSystemProfiling</key><false/>
-    <key>DockyardRepositoryURL</key><string>https://github.com/matthewjrallen/launchpad</string>
+    <key>DockyardRepositoryURL</key><string>https://github.com/matthewjrallen/dockyard</string>
 </dict>
 </plist>
