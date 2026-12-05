@@ -12,7 +12,7 @@ open .build/dockyard/Dockyard.app
 ./scripts/package.sh
 ```
 
-Use `./scripts/build.sh native` for the host architecture. The CLI build checks pinned dependency archives before extracting them. Select a different installed SDK with DOCKYARD_MACOS_SDK. On the development Mac, Command Line Tools use SDK 26.5 because the installed SDK 27 SwiftUI state macros require a plugin absent from those tools.
+Use `./scripts/build.sh native` for the host architecture. With full Xcode installed, the build script resolves Swift packages through Xcode. The Command Line Tools fallback checks pinned dependency archives before extracting them. Select a different installed SDK with DOCKYARD_MACOS_SDK. On the development Mac, Command Line Tools use SDK 26.5 because the installed SDK 27 SwiftUI state macros require a plugin absent from those tools.
 
 ## Tests
 
@@ -44,7 +44,7 @@ The original image was produced with the built-in ImageGen tool and is saved as 
 - The universal app and DMG were built with the command-line tools. The app launched on Apple Silicon and its first-launch window was visually inspected. The Xcode scheme was checked as a project file. Full Xcode and an Intel test Mac were unavailable.
 - The unit and release-validation suites ran. DDEV 1.25.6 produced actual version, list, and describe JSON in a disposable registry using a local Docker protocol fixture. The live Docker and WordPress round trip requires a disposable engine.
 - `Tests/Integration/terminal-smoke.sh` verified the bundled Ghostty PTY on Apple Silicon, including input, nonzero terminal dimensions and a path with spaces.
-- `Tests/Integration/sparkle-appcast.sh` used an ephemeral key and app copy to generate and verify a signed archive and reject a corrupted copy. Public feed and update installation testing still require the isolated staging setup in [RELEASING.md](RELEASING.md).
+- `Tests/Integration/sparkle-appcast.sh` used an ephemeral key and app copy to generate and verify a signed archive and reject a corrupted copy. Use the isolated staging setup in [RELEASING.md](RELEASING.md) to verify installation and preference preservation.
 
 ## New Project Wizard checks
 

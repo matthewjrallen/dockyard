@@ -1,15 +1,25 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-repo=${1:-}
-feed=${2:-}
+stable_repo=$(plutil -extract DockyardRepositoryURL raw Config/Info.plist)
+stable_repo=${stable_repo#https://github.com/}
+stable_feed=$(plutil -extract SUFeedURL raw Config/Info.plist)
+repo=${1:-$stable_repo}
+feed=${2:-$stable_feed}
 [[ "$repo" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+$ && "$feed" =~ ^https://[a-zA-Z0-9.-]+/[^[:space:]]*appcast\.xml$ ]] ||
-    { echo "Usage: scripts/configure-updates.sh OWNER/REPOSITORY HTTPS_APPCAST_URL" >&2; exit 2; }
+    { echo "Usage: scripts/configure-updates.sh [OWNER/REPOSITORY HTTPS_APPCAST_URL]" >&2; exit 2; }
 target=Config/Release.local.env
 [[ ! -e "$target" ]] || { echo "Update existing configuration in $target." >&2; exit 1; }
 scripts/dependencies.sh
 account=${DOCKYARD_SPARKLE_ACCOUNT:-dockyard}
-if ! key=$(.deps/sparkle/bin/generate_keys --account "$account" -p 2>/dev/null) || [[ -z "$key" ]]; then
+if [[ "$feed" == "$stable_feed" || "$account" == dockyard ]]; then
+    [[ "$repo" == "$stable_repo" && "$feed" == "$stable_feed" && "$account" == dockyard ]] ||
+        { echo "Use a separate feed and Keychain account to stage updates." >&2; exit 1; }
+    key=$(.deps/sparkle/bin/generate_keys --account "$account" -p) ||
+        { echo "Restore Dockyard’s existing signing key from backup." >&2; exit 1; }
+    [[ "$key" == "$(plutil -extract SUPublicEDKey raw Config/Info.plist)" ]] ||
+        { echo "The Dockyard signing key differs from the embedded public key." >&2; exit 1; }
+else
     .deps/sparkle/bin/generate_keys --account "$account" >/dev/null
     key=$(.deps/sparkle/bin/generate_keys --account "$account" -p)
 fi

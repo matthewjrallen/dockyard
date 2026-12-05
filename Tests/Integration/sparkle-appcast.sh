@@ -20,31 +20,40 @@ xcrun swiftc -module-cache-path "$PWD/.build/sparkle-tests/ModuleCache" "$stage/
 mkdir "$stage/feed"
 ditto "$app" "$stage/Dockyard.app"
 plist="$stage/Dockyard.app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 1.0.1' "$plist"
-/usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 2' "$plist"
+for field in SUPublicEDKey SUFeedURL SUVerifyUpdateBeforeExtraction SURequireSignedFeed; do
+    /usr/libexec/PlistBuddy -c "Delete :$field" "$plist" >/dev/null 2>&1 || true
+done
 /usr/libexec/PlistBuddy -c "Add :SUPublicEDKey string $(cat "$stage/public")" "$plist"
 /usr/libexec/PlistBuddy -c 'Add :SUFeedURL string https://updates.example.invalid/appcast.xml' "$plist"
-codesign --force --sign - "$stage/Dockyard.app"
-ditto -c -k --sequesterRsrc --keepParent "$stage/Dockyard.app" "$stage/feed/Dockyard-1.0.1.zip"
-cat > "$stage/prior.xml" <<'XML'
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
-<title>Dockyard test appcast</title>
-<item><title>1.0.0</title><sparkle:shortVersionString>1.0.0</sparkle:shortVersionString><sparkle:version>1</sparkle:version>
-<sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-<enclosure length="1" type="application/octet-stream" url="https://updates.example.invalid/v1.0.0/Dockyard-1.0.0.zip"/></item>
-</channel></rss>
-XML
-cp "$stage/prior.xml" "$stage/feed/appcast.xml"
-echo 'Dockyard test release notes.' > "$stage/feed/Dockyard-1.0.1.md"
-prefix="https://updates.example.invalid/v1.0.1/"
-.deps/sparkle/bin/generate_appcast --ed-key-file "$stage/test-key" --versions 2 --maximum-versions 0 --maximum-deltas 0 \
-    --download-url-prefix "$prefix" --embed-release-notes "$stage/feed"
+/usr/libexec/PlistBuddy -c 'Add :SUVerifyUpdateBeforeExtraction bool true' "$plist"
+/usr/libexec/PlistBuddy -c 'Add :SURequireSignedFeed bool true' "$plist"
+
+make_update() {
+    local version=$1 build=$2
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" "$plist"
+    codesign --force --sign - "$stage/Dockyard.app"
+    ditto -c -k --sequesterRsrc --keepParent "$stage/Dockyard.app" "$stage/feed/Dockyard-$version.zip"
+    echo "Dockyard test release notes for $version." > "$stage/feed/Dockyard-$version.md"
+    .deps/sparkle/bin/generate_appcast --ed-key-file "$stage/test-key" --versions "$build" \
+        --maximum-versions 0 --maximum-deltas 0 --download-url-prefix "https://updates.example.invalid/v$version/" \
+        --embed-release-notes "$stage/feed"
+}
+make_update 1.0.0 1
+cp "$stage/feed/appcast.xml" "$stage/prior.xml"
+rm "$stage/feed/Dockyard-1.0.0.zip" "$stage/feed/Dockyard-1.0.0.md"
+python3 scripts/appcast.py prior "$stage/prior.xml" 1.0.1 2
+make_update 1.0.1 2
 archive="$stage/feed/Dockyard-1.0.1.zip"
-signature=$(python3 scripts/appcast.py verify "$stage/feed/appcast.xml" "$stage/prior.xml" 1.0.1 2 "$archive" "${prefix}Dockyard-1.0.1.zip")
+signature=$(python3 scripts/appcast.py verify "$stage/feed/appcast.xml" "$stage/prior.xml" 1.0.1 2 "$archive" \
+    "https://updates.example.invalid/v1.0.1/Dockyard-1.0.1.zip")
+.deps/sparkle/bin/sign_update --ed-key-file "$stage/test-key" --verify "$stage/feed/appcast.xml"
+sed 's/Dockyard test release notes/Dockyard fake release notes/' "$stage/feed/appcast.xml" > "$stage/tampered.xml"
+if .deps/sparkle/bin/sign_update --ed-key-file "$stage/test-key" --verify "$stage/tampered.xml" >/dev/null 2>&1; then exit 1; fi
 xcrun swiftc -module-cache-path "$PWD/.build/sparkle-tests/ModuleCache" scripts/verify-update.swift -o "$stage/verify-update"
 public=$(cat "$stage/public")
 "$stage/verify-update" "$archive" "$public" "$signature"
 cp "$archive" "$stage/corrupt.zip"
 printf 'changed' >> "$stage/corrupt.zip"
 if "$stage/verify-update" "$stage/corrupt.zip" "$public" "$signature" >/dev/null 2>&1; then exit 1; fi
-echo "Sparkle appcast generation, prior entry preservation, release notes, EdDSA verification and archive tampering checks passed."
+echo "Sparkle appcast generation, prior entry preservation, release notes, EdDSA verification and feed and archive tampering checks passed."

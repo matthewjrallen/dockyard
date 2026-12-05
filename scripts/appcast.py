@@ -3,6 +3,7 @@ import base64
 from pathlib import Path
 import re
 import sys
+from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 
 namespace = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
@@ -33,34 +34,52 @@ def version_info(item):
     return semver(marketing), int(build)
 
 
+def stable_entries(path):
+    entries = {}
+    for item in items(path):
+        version = version_info(item)
+        enclosure = item.find("enclosure")
+        url = urlsplit(enclosure.get("url", ""))
+        marketing = ".".join(map(str, version[0]))
+        if (url.scheme != "https" or not url.hostname or url.username or url.query or url.fragment
+                or not url.path.endswith(f"/v{marketing}/Dockyard-{marketing}.zip")
+                or int(enclosure.get("length", 0)) <= 0
+                or len(base64.b64decode(enclosure.get(namespace + "edSignature", ""), validate=True)) != 64
+                or item.find(namespace + "channel") is not None
+                or not item.findtext("pubDate") or not item.findtext("description")):
+            raise ValueError(f"Appcast contains an invalid stable entry for {marketing}")
+        if version in entries:
+            raise ValueError("Appcast contains duplicate versions")
+        entries[version] = item
+    return entries
+
+
 def check_prior(prior, marketing, build):
     target = semver(marketing)
     if not re.fullmatch(r"[1-9][0-9]{0,14}", build):
         raise ValueError("Build must be a positive 1–15 digit integer")
-    for item in items(prior):
-        old_marketing, old_build = version_info(item)
+    for old_marketing, old_build in stable_entries(prior):
         if target <= old_marketing or int(build) <= old_build:
             raise ValueError("Version and build must both increase from the stable appcast")
 
 
 def verify_generated(path, prior, marketing, build, archive, url):
-    previous = {version_info(item) for item in items(prior)} if prior else set()
-    generated = items(path)
-    versions = {version_info(item) for item in generated}
+    previous = stable_entries(prior) if prior else {}
+    generated = stable_entries(path)
     latest = (semver(marketing), int(build))
-    if not previous.issubset(versions) or latest not in versions:
-        raise ValueError("Appcast must retain all prior updates and include the newly generated version")
-    if len(versions) != len(generated):
-        raise ValueError("Appcast contains duplicate versions")
-    item = next(item for item in generated if version_info(item) == latest)
+    if set(generated) != set(previous) | {latest}:
+        raise ValueError("Appcast must retain all prior updates and add only the new version")
+    for version, old_item in previous.items():
+        retained = generated[version]
+        if (retained.find("enclosure").attrib != old_item.find("enclosure").attrib
+                or retained.findtext("description") != old_item.findtext("description")):
+            raise ValueError("Appcast changed a previous update's archive or notes")
+    item = generated[latest]
     enclosure = item.find("enclosure")
-    sign = enclosure.get(namespace + "edSignature", "")
-    if (enclosure.get("url") != url or int(enclosure.get("length", 0)) != Path(archive).stat().st_size
-            or len(base64.b64decode(sign, validate=True)) != 64
-            or not item.findtext("pubDate") or not item.findtext("description")
-            or item.findtext(namespace + "minimumSystemVersion") != "15.0"
-            or item.findtext(namespace + "channel")):
-        raise ValueError("Appcast does not contain the expected stable URL, signature, metadata, or release notes")
+    sign = enclosure.get(namespace + "edSignature")
+    if (enclosure.get("url") != url or int(enclosure.get("length")) != Path(archive).stat().st_size
+            or item.findtext(namespace + "minimumSystemVersion") != "15.0"):
+        raise ValueError("Appcast does not contain the expected stable URL, size or system version")
     return sign
 
 

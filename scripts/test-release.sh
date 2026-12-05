@@ -21,10 +21,14 @@ trap 'rm -rf "$stage"' EXIT
 cat > "$stage/appcast.xml" <<'XML'
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
 <item><sparkle:shortVersionString>1.1.0</sparkle:shortVersionString><sparkle:version>5</sparkle:version>
-<enclosure url="https://example.com/Dockyard-1.1.0.zip"/></item>
+<pubDate>Thu, 03 Dec 2026 08:00:00 +0000</pubDate><description>Stable test release.</description>
+<enclosure url="https://example.com/v1.1.0/Dockyard-1.1.0.zip" length="42"
+sparkle:edSignature="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="/></item>
 </channel></rss>
 XML
 python3 scripts/appcast.py prior "$stage/appcast.xml" 1.2.0 6
 if python3 scripts/appcast.py prior "$stage/appcast.xml" 1.2.0 5 >/dev/null 2>&1; then exit 1; fi
 if python3 scripts/appcast.py prior "$stage/appcast.xml" 1.0.1 6 >/dev/null 2>&1; then exit 1; fi
+sed 's/<item>/<item><sparkle:channel>preview<\/sparkle:channel>/' "$stage/appcast.xml" > "$stage/preview.xml"
+if python3 scripts/appcast.py prior "$stage/preview.xml" 1.2.0 6 >/dev/null 2>&1; then exit 1; fi
 echo "Release argument and appcast version checks passed."

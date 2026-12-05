@@ -25,10 +25,6 @@ jobs:
     environment: production
     env:
       GH_TOKEN: ${{ secrets.DOCKYARD_RELEASE_TOKEN }}
-      DOCKYARD_GITHUB_REPO: ${{ github.repository }}
-      DOCKYARD_FEED_URL: ${{ vars.DOCKYARD_FEED_URL }}
-      DOCKYARD_PUBLIC_KEY: ${{ vars.DOCKYARD_PUBLIC_KEY }}
-      DOCKYARD_SPARKLE_PRIVATE_KEY: ${{ secrets.DOCKYARD_SPARKLE_PRIVATE_KEY }}
       DOCKYARD_SIGN_IDENTITY: ${{ vars.DOCKYARD_SIGN_IDENTITY }}
       DOCKYARD_VERSION_INPUT: ${{ inputs.version }}
       DOCKYARD_BUILD_INPUT: ${{ inputs.build }}
@@ -45,11 +41,17 @@ jobs:
           DOCKYARD_NOTARY_ISSUER: ${{ secrets.DOCKYARD_NOTARY_ISSUER }}
         run: |
           set -euo pipefail
-          if [[ -z "$DOCKYARD_SIGN_IDENTITY" ]]; then exit 0; fi
+          for setting in DOCKYARD_SIGN_IDENTITY DOCKYARD_DEVELOPER_P12 DOCKYARD_P12_PASSWORD \
+            DOCKYARD_NOTARY_KEY_P8 DOCKYARD_NOTARY_KEY_ID DOCKYARD_NOTARY_ISSUER; do
+            if [[ -z "${!setting}" ]]; then
+              echo "::error::Missing stable release configuration $setting."
+              exit 1
+            fi
+          done
           umask 077
           stage=$(mktemp -d)
           trap 'rm -rf "$stage"' EXIT
-          printf '%s' "$DOCKYARD_DEVELOPER_P12" | base64 --decode > "$stage/developer.p12"
+          printf '%s' "$DOCKYARD_DEVELOPER_P12" | base64 -D > "$stage/developer.p12"
           keychain="$RUNNER_TEMP/dockyard-ci.keychain-db"
           password=$(openssl rand -hex 32)
           security create-keychain -p "$password" "$keychain"
@@ -58,13 +60,13 @@ jobs:
           security list-keychains -d user -s "$keychain"
           security import "$stage/developer.p12" -k "$keychain" -P "$DOCKYARD_P12_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
-          if [[ -n "$DOCKYARD_NOTARY_KEY_P8" ]]; then
-            printf '%s' "$DOCKYARD_NOTARY_KEY_P8" | base64 --decode > "$stage/notary.p8"
-            xcrun notarytool store-credentials dockyard-ci --keychain "$keychain" --key "$stage/notary.p8" --key-id "$DOCKYARD_NOTARY_KEY_ID" --issuer "$DOCKYARD_NOTARY_ISSUER"
-            security default-keychain -d user -s "$keychain"
-            echo "DOCKYARD_NOTARY_PROFILE=dockyard-ci" >> "$GITHUB_ENV"
-          fi
+          printf '%s' "$DOCKYARD_NOTARY_KEY_P8" | base64 -D > "$stage/notary.p8"
+          xcrun notarytool store-credentials dockyard-ci --keychain "$keychain" --key "$stage/notary.p8" --key-id "$DOCKYARD_NOTARY_KEY_ID" --issuer "$DOCKYARD_NOTARY_ISSUER"
+          security default-keychain -d user -s "$keychain"
+          echo "DOCKYARD_NOTARY_PROFILE=dockyard-ci" >> "$GITHUB_ENV"
       - name: Build, sign, and publish
+        env:
+          DOCKYARD_SPARKLE_PRIVATE_KEY: ${{ secrets.DOCKYARD_SPARKLE_PRIVATE_KEY }}
         run: |
           test -n "$GH_TOKEN"
           test -n "$DOCKYARD_SPARKLE_PRIVATE_KEY"

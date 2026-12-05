@@ -39,6 +39,6 @@ Exports stage files privately and use an atomic move that refuses to overwrite a
 - **Project folder moved** — open the configured folder. Dockyard checks the project’s name and directory before changing its state.
 - **WordPress unavailable** — check that WordPress runs inside the project and uses the standard local DDEV database. Custom database and persistent cache drop-ins are outside the supported integration.
 - **Export name exists** — supply a new name and ensure the destination has space for staging.
-- **Updates unavailable** — configure a signed appcast using [RELEASING.md](RELEASING.md).
+- **Updates unavailable**. Early previews require one manual installation of a Sparkle-configured build. See [RELEASING.md](RELEASING.md) for feed and signature checks.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the implementation, [ROADMAP.md](ROADMAP.md) for limitations and [LICENSE](LICENSE) for the outstanding repository licence decision.
