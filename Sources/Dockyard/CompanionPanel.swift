@@ -219,6 +219,7 @@ private struct CompanionPanel: View {
 
     @ViewBuilder private var activity: some View {
         if !model.busy.isEmpty || model.activity.first.map({ Date.now.timeIntervalSince($0.date.addingTimeInterval($0.duration)) < 300 }) == true {
+            Divider()
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(model.busy.keys.sorted().prefix(2)), id: \.self) { id in
                     let name = model.projects.first(where: { $0.id == id })?.name ?? URL(fileURLWithPath: id).lastPathComponent
@@ -243,7 +244,7 @@ private struct CompanionPanel: View {
                         }
                     }.buttonStyle(.plain).help("Open activity")
                 }
-            }.font(.caption).padding(.horizontal, 12).padding(.bottom, 8)
+            }.font(.caption).padding(.horizontal, 16).padding(.vertical, 8)
         }
     }
 
