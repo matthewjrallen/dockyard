@@ -5,6 +5,23 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Dockyard</title>
         <description>Stable Dockyard updates</description>
         <item>
+            <title>1.3.2</title>
+            <pubDate>Thu, 10 Dec 2026 15:08:05 +0000</pubDate>
+            <link>https://github.com/matthewjrallen/dockyard</link>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>7</sparkle:version>
+            <sparkle:shortVersionString>1.3.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">
+- Keep WordPress site details visible if the plugin or theme list fails to load.
+- Use the configured WordPress Site Icon when available, then look for an Apple Touch Icon or favicon in the active theme.
+- Preview WordPress search and replace from a database backup and save a separate SQL or Gzip SQL export.
+- Add spacing around the recent and in-progress operations in the menu bar companion.
+
+</description>
+            <enclosure url="https://github.com/matthewjrallen/dockyard/releases/download/v1.3.2/Dockyard-1.3.2.zip" length="18388338" type="application/octet-stream" sparkle:edSignature="405Ho/EMwSi3RCfXxtCcW+NpFEAKc52rEmp6kOJsJt9W9mEdta2agpTKbyCopabZTUJRTC/M9HU/61X1QfACDw=="></enclosure>
+        </item>
+        <item>
             <title>1.3.1</title>
             <pubDate>Sat, 05 Dec 2026 18:38:02 +0000</pubDate>
             <link>https://github.com/matthewjrallen/dockyard</link>
@@ -20,6 +37,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: aO3zSTIxZ4cQ5vyReDGx35OMSGFI/tdc66qAIfQJMCwOHw6g4+94avpBPrSw6vU7vjeWD7PQXTRVHrpzzhueAw==
-length: 1486
+edSignature: Sm4R5QzH0z2w93sVhFE+ftxVAwdw/FhsJt68qlS+jZz+KmXI93s1BGs1fsMxOVknjoeAFFSY4HvOtadcIWR/Cg==
+length: 2689
 -->
