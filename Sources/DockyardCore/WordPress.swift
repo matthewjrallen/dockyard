@@ -145,6 +145,7 @@ private struct WPSession {
         }, PHP_INT_MAX);
         """#
         let result = try await exec(["env", "WP_CLI_CONFIG_PATH=/dev/null", "WP_CLI_PACKAGES_DIR=/dev/null",
+                                     "DOCKYARD_PROJECT_DIRECTORY=" + projectDirectory,
                                      "PAGER=cat", "wp", "--path=" + path, "--no-color", "--skip-packages",
                                      "--skip-plugins", "--skip-themes", "--exec=" + guardCode + (readOnly ? reads : "")] + args, timeout: timeout)
         guard !result.truncated else { throw DockyardError("WP-CLI returned more output than Dockyard could validate.") }
@@ -242,7 +243,7 @@ public struct WordPress: Sendable {
     func iconMetadata(_ project: Project) async throws -> IconMetadata {
         let session = try await session(project)
         let code = #"""
-        $base = realpath($args[0]);
+        $base = realpath(getenv('DOCKYARD_PROJECT_DIRECTORY'));
         $relative = static function ($candidate) use ($base) {
             $resolved = realpath($candidate);
             return $base && $resolved && strpos($resolved, $base . '/') === 0
@@ -266,7 +267,7 @@ public struct WordPress: Sendable {
         echo json_encode(['themeDirectories'=>array_values(array_unique(array_filter($themes))),
                           'files'=>$files, 'url'=>$id ? (get_site_icon_url(192) ?: null) : null], JSON_THROW_ON_ERROR);
         """#
-        return try await JSONDecoder().decode(IconMetadata.self, from: Data(session.wp(["eval", code, session.projectDirectory], timeout: 12).utf8))
+        return try await JSONDecoder().decode(IconMetadata.self, from: Data(session.wp(["eval", code], timeout: 12).utf8))
     }
 
     public func components(_ project: Project, kind: String) async throws -> [WPComponent] {
