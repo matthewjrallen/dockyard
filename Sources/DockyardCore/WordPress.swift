@@ -93,19 +93,21 @@ public struct WPExport: Sendable {
     public let preserved: Bool
 }
 
-private struct WPSchema: Decodable {
+struct WPSchema: Decodable {
     var prefix: String
     var tables: [WPTable]
     var advanced: Int
 }
 
-private struct WPSession {
+struct WPSession: Sendable {
     let project: Project
     let endpoint: LocalDockerEndpoint
     let web: String
     let path: String
     let projectDirectory: String
     let ddev: DDEV
+    var databaseHost = "db"
+    var wpExecutable = "wp"
 
     func docker(_ args: [String], timeout: TimeInterval? = nil, to output: URL? = nil) async throws -> CommandResult {
         try await ddev.runner.checked(Command(ddev.docker.executable, args, directory: project.root, environment: endpoint.environment,
@@ -119,7 +121,8 @@ private struct WPSession {
     func wp(_ args: [String], readOnly: Bool = true, timeout: TimeInterval? = 30) async throws -> String {
         let guardCode = #"""
         WP_CLI::add_hook('after_wp_config_load', static function () {
-            if (!defined('DB_HOST') || !in_array(DB_HOST, ['db', 'db:3306'], true) ||
+            $host = getenv('DOCKYARD_DB_HOST');
+            if (!defined('DB_HOST') || !in_array(DB_HOST, [$host, $host . ':3306'], true) ||
                 !defined('DB_NAME') || DB_NAME !== 'db' || !defined('DB_USER') || DB_USER !== 'db') {
                 WP_CLI::error('Dockyard requires the local DDEV db database.');
             }
@@ -146,7 +149,7 @@ private struct WPSession {
         """#
         let result = try await exec(["env", "WP_CLI_CONFIG_PATH=/dev/null", "WP_CLI_PACKAGES_DIR=/dev/null",
                                      "DOCKYARD_PROJECT_DIRECTORY=" + projectDirectory,
-                                     "PAGER=cat", "wp", "--path=" + path, "--no-color", "--skip-packages",
+                                     "PAGER=cat", "DOCKYARD_DB_HOST=" + databaseHost, wpExecutable, "--path=" + path, "--no-color", "--skip-packages",
                                      "--skip-plugins", "--skip-themes", "--exec=" + guardCode + (readOnly ? reads : "")] + args, timeout: timeout)
         guard !result.truncated else { throw DockyardError("WP-CLI returned more output than Dockyard could validate.") }
         return result.stdout
@@ -283,7 +286,14 @@ public struct WordPress: Sendable {
         return try await session.wp(flushCache ? ["cache", "flush"] : ["rewrite", "flush"], readOnly: false, timeout: nil)
     }
 
-    public func tables(_ project: Project) async throws -> [WPTable] { try await session(project).schema().tables }
+    private func withSession<T>(_ project: Project, backup: URL?, _ work: (WPSession) async throws -> T) async throws -> T {
+        if let backup { return try await WordPressBackup(ddev: ddev).withSession(project, backup: backup, work) }
+        return try await work(session(project))
+    }
+
+    public func tables(_ project: Project, backup: URL? = nil) async throws -> [WPTable] {
+        try await withSession(project, backup: backup) { try await $0.schema().tables }
+    }
 
     private func selection(_ request: Replacement, schema: WPSchema) throws -> (transform: [WPTable], unchanged: [WPTable]) {
         try request.validate()
@@ -301,7 +311,7 @@ public struct WordPress: Sendable {
     }
 
     private func validateFlags(_ session: WPSession, request: Replacement, export: Bool) async throws {
-        let result = try await session.exec(["env", "PAGER=cat", "MANPAGER=cat", "WP_CLI_CONFIG_PATH=/dev/null", "wp",
+        let result = try await session.exec(["env", "PAGER=cat", "MANPAGER=cat", "WP_CLI_CONFIG_PATH=/dev/null", session.wpExecutable,
                                             "--skip-packages", "--no-color", "help", "search-replace"], timeout: 15)
         let help = result.stdout
         var needed = ["--precise", export ? "--export" : "--dry-run"]
@@ -340,10 +350,12 @@ public struct WordPress: Sendable {
                                       skipped: targets.unchanged.map(\.name).sorted(), inventory: names.sorted())
     }
 
-    public func preview(_ project: Project, request: Replacement) async throws -> ReplacementPreview {
-        let session = try await session(project)
-        try await validateFlags(session, request: request, export: false)
-        return try await preview(session, request: request)
+    public func preview(_ project: Project, request: Replacement, backup: URL? = nil) async throws -> ReplacementPreview {
+        try request.validate()
+        return try await withSession(project, backup: backup) { session in
+            try await validateFlags(session, request: request, export: false)
+            return try await preview(session, request: request)
+        }
     }
 
     public func modify(_ project: Project, request: Replacement, preview previous: ReplacementPreview, backup: URL) async throws {
@@ -366,17 +378,24 @@ public struct WordPress: Sendable {
         }
     }
 
-    public func export(_ project: Project, request: Replacement, destination: URL) async throws -> WPExport {
+    public func export(_ project: Project, request: Replacement, destination: URL, backup: URL? = nil) async throws -> WPExport {
         guard let format = SQLFormat.detect(destination) else { throw DockyardError("Choose an .sql or .sql.gz destination.") }
-        let session = try await session(project)
+        try request.validate()
+        // Stage first so a destination collision (including the source backup) cannot start an import.
+        let staging = try BackupFiles.stage(near: destination)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        return try await withSession(project, backup: backup) { session in
+            try await export(session, request: request, destination: destination, format: format, staging: staging)
+        }
+    }
+
+    private func export(_ session: WPSession, request: Replacement, destination: URL, format: SQLFormat, staging: URL) async throws -> WPExport {
         try await validateFlags(session, request: request, export: true)
         let schema = try await session.schema()
         let targets = try selection(request, schema: schema)
         guard schema.advanced == 0, schema.tables.allSatisfy({ $0.type == "BASE TABLE" && WPTable.validName($0.name) }) else {
             throw DockyardError("This database has views, triggers, routines, events, or unsupported table names.", detail: "Use an unmodified DDEV database export to preserve its schema.")
         }
-        let staging = try BackupFiles.stage(near: destination)
-        defer { try? FileManager.default.removeItem(at: staging) }
         let remote = try await session.exec(["mktemp", "-d", "/tmp/dockyard.XXXXXXXX"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         guard remote.range(of: #"^/tmp/dockyard\.[a-zA-Z0-9]{8}$"#, options: .regularExpression) != nil else { throw DockyardError("Could not verify the WordPress staging directory.") }
 
@@ -398,7 +417,7 @@ public struct WordPress: Sendable {
                 let native = staging.appending(path: "preserved.sql")
                 try BackupFiles.emptyFile(native)
                 let tool = session.project.databaseType.lowercased() == "mariadb" ? "mariadb-dump" : "mysqldump"
-                _ = try await session.exec([tool, "--no-defaults", "--host=db", "--protocol=TCP", "--user=db", "--password=db",
+                _ = try await session.exec([tool, "--no-defaults", "--host=" + session.databaseHost, "--protocol=TCP", "--user=db", "--password=db",
                                             "--single-transaction", "--skip-lock-tables", "--skip-triggers", "--no-tablespaces",
                                               "db"] + targets.unchanged.map(\.name), to: native)
                 try Self.verifyTables(native, expected: targets.unchanged)

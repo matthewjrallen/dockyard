@@ -49,17 +49,26 @@ for pair in "source:$source" "target:$target"; do
         cd "$path"
         ddev config --project-name="dockyard-$mode-$tag" --project-type=wordpress --docroot="public" --database=mariadb:10.11 --performance-mode=none
         if ! ddev start --skip-confirmation; then ddev logs -s web || true; exit 1; fi
-        ddev wp core download
+        if [[ "$mode" == source ]]; then
+            ddev wp core download
+        else
+            ditto "$source/public" "$target/public"
+        fi
         ddev wp config create --force --dbhost=db --dbname=db --dbuser=db --dbpass=db --dbprefix=yard_ --skip-check
     )
 done
 old='https://fixture.invalid'
 new='https://production-example.invalid'
 cp "$repo/Tests/Integration/fixture.php" "$source/public/dockyard-fixture.php"
+sips -z 80 80 "$repo/Resources/Dockyard-Icon.png" --out "$source/public/fixture-icon.png" >/dev/null
+sips -z 64 64 "$repo/Resources/Dockyard-Icon.png" --out "$source/public/fixture-touch.png" >/dev/null
 (
     cd "$source"
     ddev wp core install --url="$old" --title="Dockyard integration" --admin_user=dockyard --admin_password="fixture-$tag" --admin_email=dockyard@example.invalid --skip-email
     ddev wp eval-file public/dockyard-fixture.php "$old"
+    icon=$(ddev wp media import /var/www/html/public/fixture-icon.png --porcelain)
+    ddev wp option update site_icon "$icon"
+    ddev wp option update dockyard_backup_marker "$old/snapshot"
 )
 export DOCKYARD_INTEGRATION_SOURCE="$source" DOCKYARD_INTEGRATION_TARGET="$target" DOCKYARD_INTEGRATION_OUTPUT="$stage/transformed.sql.gz"
 export DOCKYARD_INTEGRATION_OLD="$old" DOCKYARD_INTEGRATION_NEW="$new"
@@ -79,4 +88,6 @@ assert guid == old + "/guid", guid
 }
 verify "$source" "$old"
 verify "$target" "$new"
-echo "The original stayed unchanged. The independent target imported transformed serialised data and preserved GUIDs and excluded tables."
+[[ "$(cd "$source" && ddev wp option get dockyard_backup_marker)" == "$old/live" ]]
+[[ "$(cd "$target" && ddev wp option get dockyard_backup_marker)" == "$new/snapshot" ]]
+echo "The independent target imported the transformed backup snapshot with serialised data intact and preserved GUIDs and excluded tables."

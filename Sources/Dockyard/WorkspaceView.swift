@@ -142,6 +142,7 @@ struct WorkspaceView: View {
             case .newProject: ProjectWizard(model: model)
             case .migration(let project, let source): ReplaceSheet(model: model, project: project, migrationSource: source)
             case .replace(let project): ReplaceSheet(model: model, project: project)
+            case .replaceBackup(let project, let backup): ReplaceSheet(model: model, project: project, backup: backup)
             }
         }
         .alert(item: Binding(get: {

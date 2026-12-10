@@ -166,20 +166,11 @@ public struct Database: Sendable {
 
     public func importDump(_ source: URL, project: Project, database: String, permitStart: Bool, backup: URL?) async throws {
         try Self.validateName(database)
-        guard let format = SQLFormat.detect(source) else { throw DockyardError("Select an .sql or .sql.gz file.") }
-        _ = try BackupFiles.size(source)
         let temp = FileManager.default.temporaryDirectory.appending(path: "dockyard-import-" + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: temp) }
         let staged = temp.appending(path: "import.sql")
-        if format == .gzip {
-            try BackupFiles.emptyFile(staged)
-            _ = try await ddev.runner.checked(Command(URL(fileURLWithPath: "/usr/bin/gzip"), ["-dc", "--", source.path],
-                                                       timeout: nil, outputFile: staged, sensitive: true))
-        } else {
-            try FileManager.default.copyItem(at: source, to: staged)
-        }
-        try BackupFiles.verifySQL(staged)
+        try await stageDump(source, at: staged)
         let endpoint = try await ddev.docker.requireLocal()
         let verified = try await ddev.verify(project, endpoint: endpoint)
         if verified.status == .stopped, permitStart { _ = try await ddev.perform(.start, project: verified, endpoint: endpoint) }
@@ -196,6 +187,19 @@ public struct Database: Sendable {
             let location = backup.map { " Backup: " + $0.path } ?? ""
             throw DockyardError("DDEV could not import the database.", detail: "Inspect the selected SQL file before retrying. The target may be partially imported." + location + " " + error.localizedDescription)
         }
+    }
+
+    func stageDump(_ source: URL, at staged: URL) async throws {
+        guard let format = SQLFormat.detect(source) else { throw DockyardError("Select an .sql or .sql.gz file.") }
+        _ = try BackupFiles.size(source)
+        if format == .gzip {
+            try BackupFiles.emptyFile(staged)
+            _ = try await ddev.runner.checked(Command(URL(fileURLWithPath: "/usr/bin/gzip"), ["-dc", "--", source.path],
+                                                       timeout: nil, outputFile: staged, sensitive: true))
+        } else {
+            try FileManager.default.copyItem(at: source, to: staged)
+        }
+        try BackupFiles.verifySQL(staged)
     }
 
     public func backUp(_ project: Project, database: String = "db", to destination: URL, temporarilyStart: Bool) async throws -> Int64 {

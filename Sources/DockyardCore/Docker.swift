@@ -55,6 +55,7 @@ public struct DockerInspection: Decodable, Sendable {
         public let Networks: [String: Address]?
     }
     public let Id: String
+    public let Image: String?
     public let NetworkSettings: Networking?
     public let Config: Configuration
     public let Mounts: [DockerMount]
