@@ -226,17 +226,35 @@ public struct WordPress: Sendable {
         return try await JSONDecoder().decode(WPDetails.self, from: Data(session.wp(["eval", code]).utf8))
     }
 
-    func iconMetadata(_ project: Project) async throws -> (themes: [String], siteIcon: String?) {
-        struct Metadata: Decodable {
-            let themes: [String]
-            let icon: String?
-        }
+    struct IconMetadata: Decodable {
+        let themes: [String]
+        let files: [String]
+        let url: String?
+    }
+
+    func iconMetadata(_ project: Project) async throws -> IconMetadata {
         let session = try await session(project)
-        let code = #"echo json_encode(['themes'=>array_values(array_unique([get_stylesheet(),get_template()])), 'icon'=>get_attached_file((int)get_option('site_icon'), true) ?: null], JSON_THROW_ON_ERROR);"#
-        let metadata = try await JSONDecoder().decode(Metadata.self, from: Data(session.wp(["eval", code], timeout: 12).utf8))
-        let base = session.projectDirectory + "/"
-        let icon = metadata.icon.flatMap { $0.hasPrefix(base) ? String($0.dropFirst(base.count)) : nil }
-        return (metadata.themes, icon)
+        let code = #"""
+        $base = realpath($args[0]);
+        $id = (int) get_option('site_icon');
+        $files = [];
+        if ($id && $base && ($attachment = get_attached_file($id, true))) {
+            $sizes = wp_get_attachment_metadata($id)['sizes'] ?? [];
+            $candidates = [$attachment];
+            foreach ($sizes as $size) {
+                if (isset($size['file']) && basename($size['file']) === $size['file']) {
+                    $candidates[] = dirname($attachment) . '/' . $size['file'];
+                }
+            }
+            foreach ($candidates as $candidate) {
+                $file = realpath($candidate);
+                if ($file && str_starts_with($file, $base . '/')) $files[] = substr($file, strlen($base) + 1);
+            }
+        }
+        echo json_encode(['themes'=>array_values(array_unique([get_stylesheet(), get_template()])),
+                          'files'=>$files, 'url'=>$id ? (get_site_icon_url(192) ?: null) : null], JSON_THROW_ON_ERROR);
+        """#
+        return try await JSONDecoder().decode(IconMetadata.self, from: Data(session.wp(["eval", code, session.projectDirectory], timeout: 12).utf8))
     }
 
     public func components(_ project: Project, kind: String) async throws -> [WPComponent] {

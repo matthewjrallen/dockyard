@@ -22,7 +22,7 @@ public actor ProjectIconStore {
     private struct Cache: Codable {
         let checked: Date
         let documentRoot: String
-        let queriedWordPress: Bool
+        let checkedWordPressMetadata: Bool
         let source: URL?
         let stamp: Stamp?
         let thumbnail: Data?
@@ -43,22 +43,23 @@ public actor ProjectIconStore {
         let scan = IconDiscovery(project)
         let canQueryWordPress = ddev != nil && project.status == .running && project.isWordPress
         if let old = entry(project), !force, old.documentRoot == project.documentRoot,
-           (!canQueryWordPress || old.queriedWordPress),
+           (!canQueryWordPress || old.checkedWordPressMetadata),
            now.timeIntervalSince(old.checked) < 600,
            old.source.flatMap({ scan.safe($0) }).flatMap(Stamp.init) == old.stamp {
             return old.thumbnail
         }
 
-        var icon = scan.touchIcon()
-        // Only ask WordPress for metadata when a site-level touch icon did not already win.
-        if (icon?.rank ?? Int.max) >= IconDiscovery.themeRank, canQueryWordPress, let ddev,
+        var icon: IconDiscovery.Icon?
+        var checkedWordPressMetadata = false
+        if canQueryWordPress, let ddev,
            let metadata = try? await WordPress(ddev: ddev).iconMetadata(project) {
-            if Task.isCancelled { return cached(project) }
-            icon = scan.touchIcon(themes: metadata.themes) ?? metadata.siteIcon.flatMap(scan.wordPressIcon)
+            checkedWordPressMetadata = true
+            icon = scan.wordPressIcon(files: metadata.files, url: metadata.url) ?? scan.touchIcon(themes: metadata.themes)
         }
-        icon = icon ?? scan.favicon()
+        if Task.isCancelled { return cached(project) }
+        icon = icon ?? scan.touchIcon() ?? scan.favicon()
         if let image = customThumbnail(project) { return image }
-        let updated = Cache(checked: now, documentRoot: project.documentRoot, queriedWordPress: canQueryWordPress,
+        let updated = Cache(checked: now, documentRoot: project.documentRoot, checkedWordPressMetadata: checkedWordPressMetadata,
                             source: icon?.url, stamp: icon.flatMap { Stamp($0.url) }, thumbnail: icon?.thumbnail)
         cache[project.id] = updated
         if let data = try? JSONEncoder().encode(updated) { try? save(data, at: location(project, "json")) }
@@ -184,10 +185,12 @@ private struct IconDiscovery {
         return best(bases.flatMap { scan($0, depth: 5, budget: 1_600, where: isTouch) }.map { ($0, 6) })
     }
 
-    func wordPressIcon(_ location: String) -> Icon? {
-        // Translate the verified container's project-relative file path to the local checkout.
-        guard !location.hasPrefix("/"), !location.split(separator: "/").contains("..") else { return nil }
-        return best([(root.appending(path: location), 0)])
+    func wordPressIcon(files: [String], url: String?) -> Icon? {
+        let candidates = files.filter { !$0.hasPrefix("/") && !$0.split(separator: "/").contains("..") }
+            .map { root.appending(path: $0) }
+        if let icon = best(candidates.map { ($0, 0) }) { return icon }
+        guard let url, let file = localLink(url, from: document.appending(path: "index.php")) else { return nil }
+        return best([(file, 0)])
     }
 
     func favicon() -> Icon? {
