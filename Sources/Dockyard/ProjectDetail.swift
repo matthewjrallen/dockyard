@@ -392,9 +392,10 @@ struct WordPressPanel: View {
     let model: WorkspaceModel
     let project: Project
     @State private var details: WPDetails?
-    @State private var plugins: [WPComponent] = []
-    @State private var themes: [WPComponent] = []
+    @State private var plugins: [WPComponent]?
+    @State private var themes: [WPComponent]?
     @State private var problem: String?
+    @State private var componentProblem: String?
     @State private var loading = false
     @State private var list = "Plugins"
 
@@ -406,7 +407,9 @@ struct WordPressPanel: View {
                     InfoField(label: "Site URL", value: details.site)
                     InfoField(label: "Home URL", value: details.home)
                     InfoField(label: "Active theme", value: details.theme)
-                    InfoField(label: "Plugins", value: "\(plugins.count) installed · \(plugins.filter { $0.status.hasPrefix("active") }.count) active")
+                    if let plugins {
+                        InfoField(label: "Plugins", value: "\(plugins.count) installed · \(plugins.filter { $0.status.hasPrefix("active") }.count) active")
+                    }
                     InfoField(label: "Multisite", value: details.multisite ? "Enabled" : "Disabled")
                     InfoField(label: "WP-CLI", value: "Available")
                 } else if loading {
@@ -432,8 +435,11 @@ struct WordPressPanel: View {
             if details != nil {
                 Section("Installation") {
                     Picker("Components", selection: $list) { Text("Plugins").tag("Plugins"); Text("Themes").tag("Themes") }.pickerStyle(.segmented)
-                    ForEach(list == "Plugins" ? plugins : themes) { item in
+                    ForEach((list == "Plugins" ? plugins : themes) ?? []) { item in
                         LabeledContent(item.name, value: [item.version, item.status].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                    }
+                    if let componentProblem {
+                        Label(componentProblem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                     }
                 }
             }
@@ -441,19 +447,38 @@ struct WordPressPanel: View {
     }
 
     private func load() async {
-        guard project.status == .running, let cli = model.cli else { details = nil; return }
+        guard project.status == .running, let cli = model.cli else {
+            details = nil
+            plugins = nil
+            themes = nil
+            problem = nil
+            componentProblem = nil
+            return
+        }
         loading = true
         defer { loading = false }
         let service = WordPress(ddev: cli)
         do {
-            details = try await service.details(project)
-            async let p = service.components(project, kind: "plugin")
-            async let t = service.components(project, kind: "theme")
-            (plugins, themes) = try await (p, t)
+            let site = try await service.details(project)
+            try Task.checkCancellation()
+            details = site
             problem = nil
-        } catch is CancellationError {} catch {
+        } catch is CancellationError { return } catch {
+            guard !Task.isCancelled else { return }
             details = nil
             problem = error.localizedDescription
+            return
+        }
+        do {
+            async let p = service.components(project, kind: "plugin")
+            async let t = service.components(project, kind: "theme")
+            let components = try await (p, t)
+            try Task.checkCancellation()
+            (plugins, themes) = components
+            componentProblem = nil
+        } catch is CancellationError {} catch {
+            guard !Task.isCancelled else { return }
+            componentProblem = "Couldn’t load installed plugins and themes. " + error.localizedDescription
         }
     }
 

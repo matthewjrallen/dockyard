@@ -242,7 +242,8 @@ public struct WordPress: Sendable {
     public func components(_ project: Project, kind: String) async throws -> [WPComponent] {
         guard ["theme", "plugin"].contains(kind) else { throw DockyardError("Unknown WordPress component type.") }
         let session = try await session(project)
-        return try await JSONDecoder().decode([WPComponent].self, from: Data(session.wp([kind, "list", "--format=json", "--fields=name,status,version"]).utf8))
+        let args = [kind, "list", "--skip-update-check", "--format=json", "--fields=name,status,version"]
+        return try await JSONDecoder().decode([WPComponent].self, from: Data(session.wp(args).utf8))
     }
 
     public func utility(_ project: Project, flushCache: Bool) async throws -> String {
