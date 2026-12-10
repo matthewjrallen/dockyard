@@ -130,6 +130,13 @@ private struct WPSession {
         });
         """#
         let reads = #"""
+        WP_CLI::add_wp_hook('plugins_loaded', static function () {
+            // Route transients to WordPress's in-memory cache for this process. The guard above rejects cache drop-ins.
+            wp_using_ext_object_cache(true);
+            remove_action('init', 'wp_cron');
+            remove_action('wp_loaded', '_wp_cron');
+            remove_action('shutdown', '_wp_cron');
+        }, PHP_INT_MIN);
         WP_CLI::add_wp_hook('query', static function ($sql) {
             if (!preg_match('/^\s*(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|SET\s+SESSION)\b/i', $sql)) {
                 WP_CLI::error('Dockyard blocked a write during a read-only WordPress operation.');
@@ -265,7 +272,8 @@ public struct WordPress: Sendable {
     public func components(_ project: Project, kind: String) async throws -> [WPComponent] {
         guard ["theme", "plugin"].contains(kind) else { throw DockyardError("Unknown WordPress component type.") }
         let session = try await session(project)
-        let args = [kind, "list", "--skip-update-check", "--format=json", "--fields=name,status,version"]
+        // WP-CLI's automatic admin context can create an authentication session before listing components.
+        let args = [kind, "list", "--context=cli", "--skip-update-check", "--format=json", "--fields=name,status,version"]
         return try await JSONDecoder().decode([WPComponent].self, from: Data(session.wp(args).utf8))
     }
 
