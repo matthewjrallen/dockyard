@@ -18,14 +18,14 @@ Dockyard 1.2.1 and 1.3.0 were published as manual downloads. Their releases stay
 4. From a clean checkout at that commit, authenticate GitHub CLI and run the signed publication script. It uses the original key in the macOS Keychain under the `dockyard` account.
 
 ```sh
-git tag v1.3.1
-git push origin refs/tags/v1.3.1
-./scripts/release.sh 1.3.1 --publish
+git tag v1.3.2
+git push origin refs/tags/v1.3.2
+./scripts/release.sh 1.3.2 --publish
 ```
 
 The script verifies the original key, runs the core, Sparkle and terminal tests, and packages the universal build. It verifies the archive signature and draft assets, publishes the pre-release, verifies the public assets, signs the updated appcast and checks that Pages serves the same bytes. The release remains a pre-release until explicitly approved for promotion. Use a fresh version and build for changes to published binaries.
 
-Use `./scripts/release.sh 1.3.1 --build 6 --dry-run` to validate arguments. Omitting the action creates local signed staging assets in `dist/Dockyard-1.3.1`. Run `Tests/Integration/sparkle-appcast.sh` for a disposable feed with a temporary key. On the release Mac, `.deps/sparkle/bin/generate_keys --account dockyard -p` reads the existing public key for comparison with the pinned key. [Sparkle signing and publishing](https://sparkle-project.org/documentation/publishing/)
+Use `./scripts/release.sh 1.3.2 --build 7 --dry-run` to validate arguments. Omitting the action creates local signed staging assets in `dist/Dockyard-1.3.2`. Run `Tests/Integration/sparkle-appcast.sh` for a disposable feed with a temporary key. On the release Mac, `.deps/sparkle/bin/generate_keys --account dockyard -p` reads the existing public key for comparison with the pinned key. [Sparkle signing and publishing](https://sparkle-project.org/documentation/publishing/)
 
 ## GitHub Actions and Pages
 
@@ -35,7 +35,7 @@ Use authenticated GitHub CLI credentials with access to Releases and repository 
 
 ## Promote or recover
 
-After explicit stable approval, run `./scripts/promote-release.sh v1.3.1`. Promotion verifies the signed assets, updates the GitHub pre-release flag, removes the beta channel from the feed entry and re-signs the feed. The published binaries and build remain unchanged.
+After explicit stable approval, run `./scripts/promote-release.sh v1.3.2`. Promotion verifies the signed assets, updates the GitHub pre-release flag, removes the beta channel from the feed entry and re-signs the feed. The published binaries and build remain unchanged.
 
 Use `./scripts/release.sh VERSION --publish` to recover an interrupted publication. Keep signed staging files if a draft has partial uploads. The script compares existing uploads and adds missing assets. It reuses verified public assets when the release is already published. Use `--sync` to reconcile an existing feed entry after a GitHub release flag changes. Keep previous releases and tags accessible.
 
