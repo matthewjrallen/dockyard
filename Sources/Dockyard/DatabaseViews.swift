@@ -158,6 +158,7 @@ struct BackupsPanel: View {
     let model: WorkspaceModel
     let project: Project
     @State private var backups: [Backup] = []
+    @State private var selectedBackup: Backup.ID?
     @State private var directory: URL?
     @State private var error: String?
     @State private var rename: Backup?
@@ -210,14 +211,10 @@ struct BackupsPanel: View {
             if backups.isEmpty {
                 ContentUnavailableView("No backups", systemImage: "externaldrive", description: Text("Create a backup or drop a SQL file here to import it."))
             } else {
-                Table(backups) {
+                Table(backups, selection: $selectedBackup) {
                     TableColumn("Filename") { backup in
                         Menu(backup.url.lastPathComponent) {
-                            Button("Import…") { model.sheet = .importDump(project, backup.url) }.disabled(model.busy[project.id] != nil)
-                            Button("Reveal in Finder") { Desktop.reveal(backup.url) }
-                            Button("Copy File Path") { Desktop.copy(backup.url.path) }
-                            Button("Rename…") { newName = backup.url.lastPathComponent; rename = backup }
-                            Button("Move to Trash…", role: .destructive) { removal = backup }
+                            backupActions(backup)
                         }.menuStyle(.borderlessButton)
                     }.width(min: 170, ideal: 290)
                     TableColumn("Created") { item in
@@ -225,6 +222,11 @@ struct BackupsPanel: View {
                     }.width(min: 95, ideal: 150)
                     TableColumn("Size") { Text(ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file)) }.width(min: 65, ideal: 80)
                     TableColumn("Format") { Text($0.format == .gzip ? "Gzip" : "SQL") }.width(min: 55, ideal: 75)
+                }
+                .contextMenu(forSelectionType: Backup.ID.self) { items in
+                    if let id = items.first, items.count == 1, let backup = backups.first(where: { $0.id == id }) {
+                        backupActions(backup)
+                    }
                 }
             }
         }.padding(21)
@@ -255,6 +257,19 @@ struct BackupsPanel: View {
             Button("Move to Trash", role: .destructive) { if let removal { changeFile("Delete backup") { try BackupFiles.trash(removal) } } }
             Button("Cancel", role: .cancel) {}
         } message: { Text(removal?.url.lastPathComponent ?? "") }
+    }
+
+    @ViewBuilder private func backupActions(_ backup: Backup) -> some View {
+        Button("Import…") { model.sheet = .importDump(project, backup.url) }.disabled(model.busy[project.id] != nil)
+        if project.isWordPress {
+            Button("Search & Replace and Export…") { model.sheet = .replaceBackup(project, backup) }
+                .disabled(project.status != .running || model.busy[project.id] != nil)
+                .help(project.status == .running ? "Save a transformed copy of this backup." : "Start the WordPress project to use its WP-CLI tools.")
+        }
+        Button("Reveal in Finder") { Desktop.reveal(backup.url) }
+        Button("Copy File Path") { Desktop.copy(backup.url.path) }
+        Button("Rename…") { newName = backup.url.lastPathComponent; rename = backup }
+        Button("Move to Trash…", role: .destructive) { removal = backup }
     }
 
     private func configure() {
@@ -338,6 +353,7 @@ struct ReplaceSheet: View {
     let model: WorkspaceModel
     let project: Project
     var migrationSource: String?
+    var backup: Backup?
     @Environment(\.dismiss) private var dismiss
     @AppStorage("excludeGUID") private var guid = true
     @AppStorage("replaceMode") private var defaultMode = ReplaceMode.export
@@ -353,10 +369,12 @@ struct ReplaceSheet: View {
     @State private var confirm = false
 
     var body: some View {
-        WorkflowLayout(title: "Search & replace", project: project.name + "  ·  WordPress database") {
+        WorkflowLayout(title: "Search & replace", project: backup?.url.lastPathComponent ?? project.name + "  ·  WordPress database") {
             Form {
                 Section {
-                    Picker("Operation", selection: $mode) { ForEach(ReplaceMode.allCases) { Text($0.rawValue).tag($0) } }
+                    if backup == nil {
+                        Picker("Operation", selection: $mode) { ForEach(ReplaceMode.allCases) { Text($0.rawValue).tag($0) } }
+                    }
                     Picker("Preset", selection: $preset) { ForEach(ReplacePreset.allCases) { Text($0.rawValue).tag($0) } }
                     TextField("Local website", text: .constant(project.primaryURL?.absoluteString ?? "Unavailable")).disabled(true)
                     TextField("Production URL", text: $projectPreferences.production)
@@ -411,10 +429,11 @@ struct ReplaceSheet: View {
         }
         .interactiveDismissDisabled(loading)
         .onAppear {
-            mode = defaultMode
+            mode = backup == nil ? defaultMode : .export
             projectPreferences = PreferenceStore.project(project.id)
             request.excludeGUID = guid
-            request.search = project.primaryURL?.absoluteString ?? ""
+            request.search = backup == nil ? project.primaryURL?.absoluteString ?? "" : ""
+            if let backup { format = backup.format }
             if let migrationSource {
                 mode = .local
                 request.search = migrationSource
@@ -457,8 +476,10 @@ struct ReplaceSheet: View {
         loading = true
         Task {
             defer { loading = false }
-            do { tables = try await WordPress(ddev: cli).tables(project) }
-            catch { self.error = error.localizedDescription }
+            await model.withOperation([project], name: "Reading WordPress tables") {
+                do { tables = try await WordPress(ddev: cli).tables(project, backup: backup?.url) }
+                catch { self.error = error.localizedDescription }
+            }
         }
     }
 
@@ -473,7 +494,7 @@ struct ReplaceSheet: View {
             await model.withOperation([project], name: "Previewing WordPress replacements") {
                 do {
                     preview = try await model.record(project, name: "Preview replacements", command: "wp search-replace --dry-run") {
-                        try await WordPress(ddev: cli).preview(project, request: inputs)
+                        try await WordPress(ddev: cli).preview(project, request: inputs, backup: backup?.url)
                     }
                 } catch { self.error = error.localizedDescription + " " + ((error as? LocalizedError)?.recoverySuggestion ?? "") }
             }
@@ -484,13 +505,15 @@ struct ReplaceSheet: View {
         guard let cli = model.cli else { return }
         let inputs = request
         Task {
-            let name = PreferenceStore.filename(project, format: format, suffix: "-replaced")
-            guard let url = await Desktop.destination(name, format: format, location: PreferenceStore.directory(for: project)) else { return }
+            let name = backup.map { String($0.url.lastPathComponent.dropLast($0.format.rawValue.count + 1)) + "-replaced." + format.rawValue }
+                ?? PreferenceStore.filename(project, format: format, suffix: "-replaced")
+            let directory = backup?.url.deletingLastPathComponent() ?? PreferenceStore.directory(for: project)
+            guard let url = await Desktop.destination(name, format: format, location: directory) else { return }
             let output = SQLFormat.detect(url) == nil ? url.appendingPathExtension(format.rawValue) : url
             dismiss()
             await model.withOperation([project], name: "Exporting WordPress database") {
                 let result = try await model.record(project, name: "Export replacements", command: "wp search-replace --export") {
-                    try await WordPress(ddev: cli).export(project, request: inputs, destination: output)
+                    try await WordPress(ddev: cli).export(project, request: inputs, destination: output, backup: backup?.url)
                 }
                 let detail = result.skipped.isEmpty ? "" : (result.preserved ? "Preserved without changes: " : "Excluded from the export: ") + result.skipped.joined(separator: ", ")
                 model.outputNotice(output, size: result.bytes, detail: detail)

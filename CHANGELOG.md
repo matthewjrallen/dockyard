@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.2
+
+- Keep WordPress site details visible if the plugin or theme list fails to load.
+- Use the configured WordPress Site Icon when available, then look for an Apple Touch Icon or favicon in the active theme.
+- Preview WordPress search and replace from a database backup and save a separate SQL or Gzip SQL export.
+- Add spacing around the recent and in-progress operations in the menu bar companion.
+
 ## 1.3.1
 
 - Offer Dockyard updates through the Sparkle Pre-release channel using the existing update key. The GitHub pre-release also includes a universal DMG for manual installation.

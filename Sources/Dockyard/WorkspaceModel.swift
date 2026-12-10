@@ -55,7 +55,7 @@ struct Notice: Identifiable {
 }
 
 enum WorkflowSheet: Identifiable {
-    case databaseMigration(Project), export(Project), importDump(Project, URL?), backupAll, replace(Project), newProject, migration(Project, String)
+    case databaseMigration(Project), export(Project), importDump(Project, URL?), backupAll, replace(Project), replaceBackup(Project, Backup), newProject, migration(Project, String)
     var id: String {
         switch self {
         case .databaseMigration(let project): "databaseMigration" + project.id
@@ -65,6 +65,7 @@ enum WorkflowSheet: Identifiable {
         case .newProject: "newProject"
         case .migration(let project, _): "migration" + project.id
         case .replace(let project): "replace" + project.id
+        case .replaceBackup(let project, let backup): "replaceBackup" + project.id + backup.url.path
         }
     }
 }

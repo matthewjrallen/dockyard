@@ -26,6 +26,7 @@ The wizard can install a new WordPress site, reuse existing website files, or im
 - View configuration, including override files and raw YAML, and read service logs.
 - Export SQL or Gzip SQL, manage backups and import trusted dumps. The default destination is the project’s backups folder.
 - Inspect WordPress, preview replacements, export transformed SQL or back up and modify the local database.
+- In a running WordPress project, right-click a backup and choose **Search & Replace and Export…**. Dockyard reads the selected backup in a temporary database and saves a separate SQL or Gzip SQL file. Use a trusted backup for a single WordPress installation.
 - Monitor the local Docker engine and actual DDEV container usage. Open Activity Log for recent Dockyard commands.
 - Open the project terminal with the terminal button or Control + backtick. Project sessions remain active while hidden.
 
@@ -39,7 +40,7 @@ Use **Quick Backup** for the saved destination, filename, compression and databa
 
 ## Appearance and updates
 
-Use **Settings → Appearance** to choose a colour theme and Light, Dark or Match System. Dockyard displays local Apple Touch Icons, WordPress Site Icons and favicons when available. Control individual project icons from the project context menu.
+Use **Settings → Appearance** to choose a colour theme and Light, Dark or Match System. Dockyard looks for the configured WordPress Site Icon first, followed by an Apple Touch Icon or favicon in the active theme. It also discovers local site icons for other projects. Control individual project icons from the project context menu.
 
 Use **Settings → Updates → Update Channel** to opt into Pre-release. Stable is the default. Starting with 1.3.1, Dockyard offers signed Sparkle updates in the Pre-release channel. GitHub Releases also provides a DMG for manual installation. [GitHub Releases](https://github.com/matthewjrallen/dockyard/releases) · [Release process](RELEASING.md)
 

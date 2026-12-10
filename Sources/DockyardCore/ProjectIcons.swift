@@ -22,7 +22,7 @@ public actor ProjectIconStore {
     private struct Cache: Codable {
         let checked: Date
         let documentRoot: String
-        let queriedWordPress: Bool
+        let checkedWordPressMetadata: Bool
         let source: URL?
         let stamp: Stamp?
         let thumbnail: Data?
@@ -43,22 +43,23 @@ public actor ProjectIconStore {
         let scan = IconDiscovery(project)
         let canQueryWordPress = ddev != nil && project.status == .running && project.isWordPress
         if let old = entry(project), !force, old.documentRoot == project.documentRoot,
-           (!canQueryWordPress || old.queriedWordPress),
+           (!canQueryWordPress || old.checkedWordPressMetadata),
            now.timeIntervalSince(old.checked) < 600,
            old.source.flatMap({ scan.safe($0) }).flatMap(Stamp.init) == old.stamp {
             return old.thumbnail
         }
 
-        var icon = scan.touchIcon()
-        // Only ask WordPress for metadata when a site-level touch icon did not already win.
-        if (icon?.rank ?? Int.max) >= IconDiscovery.themeRank, canQueryWordPress, let ddev,
+        var icon: IconDiscovery.Icon?
+        var checkedWordPressMetadata = false
+        if canQueryWordPress, let ddev,
            let metadata = try? await WordPress(ddev: ddev).iconMetadata(project) {
-            if Task.isCancelled { return cached(project) }
-            icon = scan.touchIcon(themes: metadata.themes) ?? metadata.siteIcon.flatMap(scan.wordPressIcon)
+            checkedWordPressMetadata = true
+            icon = scan.wordPressIcon(files: metadata.files, url: metadata.url) ?? scan.themeIcon(directories: metadata.themeDirectories)
         }
-        icon = icon ?? scan.favicon()
+        if Task.isCancelled { return cached(project) }
+        icon = icon ?? scan.touchIcon() ?? scan.favicon()
         if let image = customThumbnail(project) { return image }
-        let updated = Cache(checked: now, documentRoot: project.documentRoot, queriedWordPress: canQueryWordPress,
+        let updated = Cache(checked: now, documentRoot: project.documentRoot, checkedWordPressMetadata: checkedWordPressMetadata,
                             source: icon?.url, stamp: icon.flatMap { Stamp($0.url) }, thumbnail: icon?.thumbnail)
         cache[project.id] = updated
         if let data = try? JSONEncoder().encode(updated) { try? save(data, at: location(project, "json")) }
@@ -123,7 +124,6 @@ private struct IconDiscovery {
         var priority: [Int] { [rank, square ? 0 : 1, -resolution] }
     }
 
-    static let themeRank = 4
     private static let excluded: Set<String> = [
         "node_modules", "vendor", "backup", "backups", "cache", "caches", "plugins", "mu-plugins",
         "examples", "example", "samples", "test", "tests", "fixtures", "bower_components", "wp-admin", "wp-includes"
@@ -160,7 +160,7 @@ private struct IconDiscovery {
         return candidate
     }
 
-    func touchIcon(themes: [String] = []) -> Icon? {
+    func touchIcon() -> Icon? {
         let pages = documents()
         let linked = links(from: pages, matching: ["apple-touch-icon", "apple-touch-icon-precomposed"])
         if let icon = best(linked.map { ($0, 0) }) { return icon }
@@ -174,20 +174,25 @@ private struct IconDiscovery {
         if let icon = best(assets.map { ($0, 3) }) { return icon }
 
         let content = [document.appending(path: "wp-content"), document.appending(path: "app"), root.appending(path: "wp-content")]
-        let themeNames = Set(themes).filter { !$0.isEmpty && !$0.contains("/") && !$0.hasPrefix(".") }.sorted()
-        let active = content.flatMap { directory in
-            themeNames.flatMap { scan(directory.appending(path: "themes/" + $0), depth: 3, budget: 300, where: isTouch) }
-        }
-        if let icon = best(active.map { ($0, Self.themeRank) }) { return icon }
         let uploads = content.flatMap { scan($0.appending(path: "uploads"), depth: 4, budget: 600, where: isTouch) }
         if let icon = best(uploads.map { ($0, 5) }) { return icon }
         return best(bases.flatMap { scan($0, depth: 5, budget: 1_600, where: isTouch) }.map { ($0, 6) })
     }
 
-    func wordPressIcon(_ location: String) -> Icon? {
-        // Translate the verified container's project-relative file path to the local checkout.
-        guard !location.hasPrefix("/"), !location.split(separator: "/").contains("..") else { return nil }
-        return best([(root.appending(path: location), 0)])
+    func themeIcon(directories: [String]) -> Icon? {
+        for directory in directories where !directory.isEmpty && !directory.hasPrefix("/") && !directory.split(separator: "/").contains("..") {
+            let candidates = scan(root.appending(path: directory), depth: 3, budget: 300) { isTouch($0) || isFavicon($0) }
+            if let icon = best(candidates.map({ ($0, isTouch($0.lastPathComponent.lowercased()) ? 0 : 1) })) { return icon }
+        }
+        return nil
+    }
+
+    func wordPressIcon(files: [String], url: String?) -> Icon? {
+        let candidates = files.filter { !$0.hasPrefix("/") && !$0.split(separator: "/").contains("..") }
+            .map { root.appending(path: $0) }
+        if let icon = best(candidates.map { ($0, 0) }) { return icon }
+        guard let url, let file = localLink(url, from: document.appending(path: "index.php")) else { return nil }
+        return best([(file, 0)])
     }
 
     func favicon() -> Icon? {
@@ -199,14 +204,16 @@ private struct IconDiscovery {
         if let icon = best(linked.map { ($0, 1) }) { return icon }
         let locations = [document, root] + Self.assets.map { document.appending(path: $0) }
         return best(locations.enumerated().flatMap { rank, path in
-            scan(path, depth: 0, budget: 400) { name in
-                name == "favicon.ico" || name.hasPrefix("favicon.") || name.hasPrefix("favicon-")
-            }.map { ($0, rank + 2) }
+            scan(path, depth: 0, budget: 400, where: isFavicon).map { ($0, rank + 2) }
         })
     }
 
     private func isTouch(_ name: String) -> Bool {
         Self.touch.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
+    }
+
+    private func isFavicon(_ name: String) -> Bool {
+        name.hasPrefix("favicon.") || name.hasPrefix("favicon-")
     }
 
     private func documents() -> [URL] {

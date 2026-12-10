@@ -29,7 +29,7 @@ For a live WordPress round trip, use a disposable Mac or VM with DDEV and a sepa
 ./Tests/Integration/wordpress.sh --disposable-engine
 ```
 
-The fixture covers a custom database prefix, a docroot with spaces, PHP serialisation, ACF-style metadata, GUID exclusions, preserved non-WordPress tables, gzip export and import into a second project.
+The fixture covers a custom database prefix, a project directory with spaces, WordPress details and icons, PHP serialisation, ACF-style metadata, GUID exclusions and preserved non-WordPress tables. It transforms a gzip backup and imports the result into a second project to verify the export came from the backup snapshot.
 
 Verify the packaged terminal on both architectures. In a disposable project exercise every shell type, commands requiring input, ANSI colours, Ctrl+C, Vim, shell aliases, resize, find, copy and paste, multiple tabs, project switching, close confirmation and process cleanup. Check background terminal activity in Activity Monitor. Use [RELEASING.md](RELEASING.md) for updater checks.
 
