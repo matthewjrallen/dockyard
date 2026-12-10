@@ -227,7 +227,7 @@ public struct WordPress: Sendable {
     }
 
     struct IconMetadata: Decodable {
-        let themes: [String]
+        let themeDirectories: [String]
         let files: [String]
         let url: String?
     }
@@ -236,6 +236,11 @@ public struct WordPress: Sendable {
         let session = try await session(project)
         let code = #"""
         $base = realpath($args[0]);
+        $relative = static function ($candidate) use ($base) {
+            $resolved = realpath($candidate);
+            return $base && $resolved && strpos($resolved, $base . '/') === 0
+                ? substr($resolved, strlen($base) + 1) : null;
+        };
         $id = (int) get_option('site_icon');
         $files = [];
         if ($id && $base && ($attachment = get_attached_file($id, true))) {
@@ -247,11 +252,11 @@ public struct WordPress: Sendable {
                 }
             }
             foreach ($candidates as $candidate) {
-                $file = realpath($candidate);
-                if ($file && str_starts_with($file, $base . '/')) $files[] = substr($file, strlen($base) + 1);
+                if ($file = $relative($candidate)) $files[] = $file;
             }
         }
-        echo json_encode(['themes'=>array_values(array_unique([get_stylesheet(), get_template()])),
+        $themes = array_map($relative, [get_stylesheet_directory(), get_template_directory()]);
+        echo json_encode(['themeDirectories'=>array_values(array_unique(array_filter($themes))),
                           'files'=>$files, 'url'=>$id ? (get_site_icon_url(192) ?: null) : null], JSON_THROW_ON_ERROR);
         """#
         return try await JSONDecoder().decode(IconMetadata.self, from: Data(session.wp(["eval", code, session.projectDirectory], timeout: 12).utf8))

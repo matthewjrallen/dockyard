@@ -54,7 +54,7 @@ public actor ProjectIconStore {
         if canQueryWordPress, let ddev,
            let metadata = try? await WordPress(ddev: ddev).iconMetadata(project) {
             checkedWordPressMetadata = true
-            icon = scan.wordPressIcon(files: metadata.files, url: metadata.url) ?? scan.touchIcon(themes: metadata.themes)
+            icon = scan.wordPressIcon(files: metadata.files, url: metadata.url) ?? scan.themeIcon(directories: metadata.themeDirectories)
         }
         if Task.isCancelled { return cached(project) }
         icon = icon ?? scan.touchIcon() ?? scan.favicon()
@@ -124,7 +124,6 @@ private struct IconDiscovery {
         var priority: [Int] { [rank, square ? 0 : 1, -resolution] }
     }
 
-    static let themeRank = 4
     private static let excluded: Set<String> = [
         "node_modules", "vendor", "backup", "backups", "cache", "caches", "plugins", "mu-plugins",
         "examples", "example", "samples", "test", "tests", "fixtures", "bower_components", "wp-admin", "wp-includes"
@@ -161,7 +160,7 @@ private struct IconDiscovery {
         return candidate
     }
 
-    func touchIcon(themes: [String] = []) -> Icon? {
+    func touchIcon() -> Icon? {
         let pages = documents()
         let linked = links(from: pages, matching: ["apple-touch-icon", "apple-touch-icon-precomposed"])
         if let icon = best(linked.map { ($0, 0) }) { return icon }
@@ -175,14 +174,17 @@ private struct IconDiscovery {
         if let icon = best(assets.map { ($0, 3) }) { return icon }
 
         let content = [document.appending(path: "wp-content"), document.appending(path: "app"), root.appending(path: "wp-content")]
-        let themeNames = Set(themes).filter { !$0.isEmpty && !$0.contains("/") && !$0.hasPrefix(".") }.sorted()
-        let active = content.flatMap { directory in
-            themeNames.flatMap { scan(directory.appending(path: "themes/" + $0), depth: 3, budget: 300, where: isTouch) }
-        }
-        if let icon = best(active.map { ($0, Self.themeRank) }) { return icon }
         let uploads = content.flatMap { scan($0.appending(path: "uploads"), depth: 4, budget: 600, where: isTouch) }
         if let icon = best(uploads.map { ($0, 5) }) { return icon }
         return best(bases.flatMap { scan($0, depth: 5, budget: 1_600, where: isTouch) }.map { ($0, 6) })
+    }
+
+    func themeIcon(directories: [String]) -> Icon? {
+        for directory in directories where !directory.isEmpty && !directory.hasPrefix("/") && !directory.split(separator: "/").contains("..") {
+            let candidates = scan(root.appending(path: directory), depth: 3, budget: 300) { isTouch($0) || isFavicon($0) }
+            if let icon = best(candidates.map({ ($0, isTouch($0.lastPathComponent.lowercased()) ? 0 : 1) })) { return icon }
+        }
+        return nil
     }
 
     func wordPressIcon(files: [String], url: String?) -> Icon? {
@@ -202,14 +204,16 @@ private struct IconDiscovery {
         if let icon = best(linked.map { ($0, 1) }) { return icon }
         let locations = [document, root] + Self.assets.map { document.appending(path: $0) }
         return best(locations.enumerated().flatMap { rank, path in
-            scan(path, depth: 0, budget: 400) { name in
-                name == "favicon.ico" || name.hasPrefix("favicon.") || name.hasPrefix("favicon-")
-            }.map { ($0, rank + 2) }
+            scan(path, depth: 0, budget: 400, where: isFavicon).map { ($0, rank + 2) }
         })
     }
 
     private func isTouch(_ name: String) -> Bool {
         Self.touch.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
+    }
+
+    private func isFavicon(_ name: String) -> Bool {
+        name.hasPrefix("favicon.") || name.hasPrefix("favicon-")
     }
 
     private func documents() -> [URL] {
