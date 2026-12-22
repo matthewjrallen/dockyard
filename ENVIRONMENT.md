@@ -12,7 +12,7 @@ Use **Configuration History** to review a previous Dockyard change and restore i
 
 Use the Overview’s **Runtime Xdebug** control on a running project. Configuration separately controls Xdebug on startup. If using VS Code with a PHP Debug extension, Dockyard can create an Xdebug launch configuration. Existing launch files remain available for inspection and editing.
 
-Select a preferred installed database client under **Settings → Integrations**. Dockyard checks the client’s DDEV command and resolves the selected project’s current port after starting it if requested. TablePlus, TablePro, Sequel Ace, DBeaver and Querious availability varies by installed DDEV and database engine.
+Select a preferred installed database client under **Settings → External Applications**. Dockyard resolves the selected project’s current port after starting it if requested. TablePro, TablePlus and Sequel Ace can receive connection URLs for supported engines. DBeaver, Querious and clients that cannot accept the URL use **Database Connection Details** for manual setup. **First available (DDEV)** keeps the installed DDEV integration as the default.
 
 ## Database Migration
 

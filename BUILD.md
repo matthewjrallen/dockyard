@@ -35,9 +35,8 @@ Verify the packaged terminal on both architectures. In a disposable project exer
 
 ## Icon
 
-The original image was produced with the built-in ImageGen tool and is saved as [Dockyard-Icon.png](Resources/Dockyard-Icon.png). The ten standard and Retina sizes are bundled in [Dockyard.icns](Resources/Dockyard.icns). Regenerate them with `./scripts/icon.sh`.
+[scripts/draw-icon.swift](scripts/draw-icon.swift) draws two stacked containers using Lookout’s rounded tile and enamel gradients as the visual reference. Regenerate [Dockyard-Icon.png](Resources/Dockyard-Icon.png) and its ten standard and Retina sizes in [Dockyard.icns](Resources/Dockyard.icns) with `./scripts/icon.sh`. The DMG uses the same artwork for its volume icon.
 
-> Design one original macOS application icon for Dockyard, a native DDEV workspace manager. Square canvas, transparent outside a contemporary macOS rounded-square tile. Deep midnight-blue enamel tile with one clean, instantly readable geometric silhouette: a silver and sea-glass teal dockside gantry lifting a small amber ribbed shipping container above two subtle water lines. Tactile restrained dimensional lighting, sharp graphic edges, centered composition, strong contrast and a simplified silhouette that survives 16-point rendering. No text, letters, watermark, whale, Docker logo, DDEV logo, mockup, or scene outside the tile. Production app-icon asset only.
 
 ## Verification on the development Mac
 
@@ -70,7 +69,7 @@ Use [Environment Manager](ENVIRONMENT.md) for migration recovery steps and the c
 
 Run `./Tests/Integration/companion.sh --disposable-engine` against an isolated local Docker socket. The fixture covers start, restart, stop, a shared sample of the running project’s containers, plain SQL and gzip exports, temporary startup and state restoration, and refusal to overwrite a backup. Set `DOCKYARD_FIXTURE_ROOT` to a writable directory shared with a disposable VM if the VM needs to mount the fixture at its original path.
 
-With the app running against disposable projects, open and dismiss the menu bar panel with the workspace open, closed and hidden. Verify that both surfaces reflect lifecycle and backup activity. Switch between the three visibility modes and open Settings and the workspace from the panel. Try each theme in Light and Dark. Verify the shortcut while another app is active, test the login item on a separate login, and check how the panel handles denied notification permission and a sleeping or disconnected Docker VM.
+With the app running against disposable projects, open and dismiss the menu bar drawer with the workspace open, closed and hidden. Detach, resize, minimise, close and reattach it. Check that search, scroll and expansion survive switching presentations and refreshing the project list. Check the count and keyboard focus as projects start and stop. Verify each external application preference across the workspace and both drawer presentations. Use a disposable project with a path containing spaces, and verify the loopback port after a fresh DDEV start. Exercise the manual connection sheet and the missing-client state. Verify that both surfaces reflect lifecycle and backup activity. Switch between the three visibility modes and open Settings and the workspace from the panel. Try each theme in Light and Dark. Verify the shortcut while another app is active, test the login item on a separate login, and check how the panel handles denied notification permission and a sleeping or disconnected Docker VM.
 
 Measure idle memory and CPU using the installed v1.2.1 build and the candidate with their workspace windows hidden. Let each copy settle, then collect 12 samples at five-second intervals. Record the engine state and distinguish resident memory from physical footprint.
 

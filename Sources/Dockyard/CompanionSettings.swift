@@ -70,14 +70,14 @@ struct CompanionSettings: View {
             Toggle("Show project icons", isOn: $companion.preferences.showIcons)
             Toggle("Show PHP versions", isOn: $companion.preferences.showPHP)
             Toggle("Show project types", isOn: $companion.preferences.showType)
-            Toggle("Always show search and filters", isOn: $companion.preferences.showFilters)
+            Toggle("Always show the project filter picker", isOn: $companion.preferences.showFilters)
             Picker("Sort projects", selection: $companion.preferences.sort) {
                 ForEach(CompanionPreferences.Sort.allCases) { Text($0.rawValue).tag($0) }
             }
             Toggle("Compact project rows", isOn: $companion.preferences.compact)
             DisclosureGroup("Visible quick actions") {
                 ForEach(CompanionPreferences.Action.allCases) { action in
-                    Toggle(action.rawValue, isOn: Binding(get: { companion.preferences.actions.contains(action) }, set: { visible in
+                    Toggle(action == .editor ? "Open in Code Editor" : action.rawValue, isOn: Binding(get: { companion.preferences.actions.contains(action) }, set: { visible in
                         if visible { companion.preferences.actions.insert(action) }
                         else { companion.preferences.actions.remove(action) }
                     }))

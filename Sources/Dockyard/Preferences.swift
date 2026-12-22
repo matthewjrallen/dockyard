@@ -3,6 +3,13 @@ import DockyardCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum DockyardStorage {
+    static let applicationSupport = URL.applicationSupportDirectory.appending(
+        path: Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Dockyard",
+        directoryHint: .isDirectory
+    )
+}
+
 enum ProjectSort: String, CaseIterable, Identifiable {
     case name = "Name", status = "Status", type = "Type"
     var id: Self { self }
@@ -90,10 +97,7 @@ enum PreferenceStore {
     }
 
     static func editor(_ url: URL) async throws {
-        let editor = UserDefaults.standard.string(forKey: "editor") ?? ""
-        let app = editor.isEmpty ? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") : URL(fileURLWithPath: editor)
-        guard let app else { throw DockyardError("Visual Studio Code was not found.", detail: "Install it or choose an editor in Settings → Integrations.") }
-        try await open(url, with: app)
+        try await CompanionController.shared.model.externalApplications.openEditor(url, useLegacyEditor: true)
     }
 
     static func terminal(_ url: URL) async throws {

@@ -5,6 +5,7 @@ mkdir -p .build
 stage=$(mktemp -d "$PWD/.build/icon.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Dockyard.iconset"
+xcrun swift -module-cache-path "$PWD/.build/clang-cache" scripts/draw-icon.swift Resources/Dockyard-Icon.png
 for size in 16 32 128 256 512; do
     for scale in 1 2; do
         suffix=

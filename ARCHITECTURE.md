@@ -16,11 +16,13 @@ Settings, favourites and URL presets are stored with UserDefaults. AppKit tracks
 
 ## Menu bar companion
 
-An AppKit status item owns a transient SwiftUI popover in the main Dockyard process. The companion and the single workspace window share a WorkspaceModel, project icon cache, critical-operation coordinator, terminal sessions, Activity Log and Sparkle updater. A native Settings window hosts the existing Settings view. Dockyard changes its activation policy when the user switches visibility modes and reuses the existing project view and workflow sheets.
+An AppKit status item opens an anchored transient popover. The same SwiftUI drawer can be detached to an AppKit window with an autosaved frame and reattached from its toolbar. The drawer controller keeps search, filter, expansion and scroll state across presentations. The companion and workspace share a WorkspaceModel, project icon cache, critical-operation coordinator, terminal sessions, Activity Log and Sparkle updater. A native Settings window hosts the existing Settings view. Dockyard changes its activation policy for the selected visibility mode and when a menu-bar-only drawer is detached.
 
-The monitoring coordinator schedules project discovery and shares one Docker sample between the workspace dashboard, open popover and resource figures in the menu bar. The fastest active consumer controls the sampling interval. Closing the popover cancels its polling demand. Chart history is recorded only when the dashboard requests it. The coordinator suspends polling during sleep and rechecks the configured engine after wake.
+The monitoring coordinator schedules project discovery and shares one Docker sample between the workspace dashboard, visible drawer and resource figures in the menu bar. The fastest active consumer controls the sampling interval. Hiding the drawer or collapsing its resource overview removes the corresponding polling demand. Chart history is recorded only when the dashboard requests it. The coordinator suspends polling during sleep and rechecks the configured engine after wake.
 
 Menu bar preferences use UserDefaults. ServiceManagement handles launch at login. A native event hot key registers only the chosen combination. UserNotifications uses the same activity events as the Activity Log. Docker connection notifications fire on transitions. Time-based shutdown records observed running time in memory, checks the warning is present in Notification Centre and consults the operation coordinator and terminal sessions before stopping a project.
+
+The workspace and both drawer presentations use the same external application preferences. Dockyard resolves an explicitly selected editor by bundle identity and sends the project folder through Launch Services. Database launchers use a verified DDEV project and current loopback endpoint. Supported URL handlers receive the connection fields without a password. The manual connection sheet is available for other clients and copies a password only on explicit request.
 
 ## Project creation
 

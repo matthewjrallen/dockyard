@@ -13,10 +13,16 @@ for ext in dmg zip; do
     [[ ! -e "$output/$name.$ext" ]] || { echo "Refusing to replace $output/$name.$ext" >&2; exit 1; }
 done
 stage=$(mktemp -d "$output/.Dockyard-package.XXXXXX")
-trap 'rm -rf "$stage"' EXIT
+mounted=
+cleanup() {
+    if [[ -n "$mounted" ]]; then hdiutil detach "$mounted" >/dev/null || return; fi
+    rm -rf "$stage"
+}
+trap cleanup EXIT
 mkdir "$stage/image"
 ditto "$app" "$stage/image/Dockyard.app"
 ln -s /Applications "$stage/image/Applications"
+cp "$app/Contents/Resources/Dockyard.icns" "$stage/image/.VolumeIcon.icns"
 codesign --verify --deep --strict "$stage/image/Dockyard.app"
 if [[ -n "${DOCKYARD_NOTARY_PROFILE:-}" ]]; then
     [[ -n "${DOCKYARD_SIGN_IDENTITY:-}" ]] || { echo "Notarisation requires a Developer ID signature." >&2; exit 1; }
@@ -26,7 +32,14 @@ if [[ -n "${DOCKYARD_NOTARY_PROFILE:-}" ]]; then
     xcrun stapler validate "$stage/image/Dockyard.app"
 fi
 ditto -c -k --sequesterRsrc --keepParent "$stage/image/Dockyard.app" "$stage/$name.zip"
-hdiutil create -format UDZO -fs HFS+ -volname "Dockyard" -srcfolder "$stage/image" "$stage/$name.dmg"
+hdiutil create -format UDRW -fs HFS+ -volname "Dockyard" -srcfolder "$stage/image" "$stage/volume.dmg"
+mkdir "$stage/mount"
+hdiutil attach -readwrite -nobrowse -mountpoint "$stage/mount" "$stage/volume.dmg"
+mounted="$stage/mount"
+xcrun SetFile -a C "$mounted"
+hdiutil detach "$mounted"
+mounted=
+hdiutil convert "$stage/volume.dmg" -format UDZO -o "$stage/$name.dmg"
 if [[ -n "${DOCKYARD_SIGN_IDENTITY:-}" ]]; then
     codesign --sign "$DOCKYARD_SIGN_IDENTITY" --timestamp "$stage/$name.dmg"
 fi

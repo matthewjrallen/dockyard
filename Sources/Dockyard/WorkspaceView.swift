@@ -97,7 +97,7 @@ struct WorkspaceView: View {
                 } label: { Label("Refresh Projects", systemImage: "arrow.clockwise") }
                     .disabled(model.refreshing)
                 if let project = model.selectedProject {
-                    Button { Task { await model.openDatabase(project) } } label: { Label("Open Database", systemImage: "cylinder") }
+                    Button { Task { await model.openDatabase(project) } } label: { ExternalActionLabel(title: model.externalApplications.databaseLabel, symbol: "cylinder", icon: model.externalApplications.databaseIcon) }
                         .disabled(model.busy[project.id] != nil || !model.dependencies.ready)
                 }
                 Menu {
@@ -138,6 +138,8 @@ struct WorkspaceView: View {
             case .export(let project): ExportSheet(model: model, project: project)
             case .importDump(let project, let file): ImportSheet(model: model, project: project, initialFile: file)
             case .backupAll: BatchBackupSheet(model: model)
+            case .databaseConnection(let project, let client, let connection):
+                DatabaseConnectionSheet(model: model, project: project, client: client, connection: connection)
             case .databaseMigration(let project): DatabaseMigrationView(model: model, project: project)
             case .newProject: ProjectWizard(model: model)
             case .migration(let project, let source): ReplaceSheet(model: model, project: project, migrationSource: source)
@@ -146,7 +148,7 @@ struct WorkspaceView: View {
             }
         }
         .alert(item: Binding(get: {
-            CompanionController.shared.panelVisible ? nil : model.notice
+            CompanionController.shared.presentsDrawerNotices ? nil : model.notice
         }, set: { model.notice = $0 })) { notice in
             if let file = notice.file {
                 Alert(title: Text(notice.title), message: Text(notice.detail), primaryButton: .default(Text("Reveal in Finder")) { Desktop.reveal(file) },
@@ -435,7 +437,8 @@ struct SetupView: View {
             dependency("Docker CLI", ready: model.dependencies.docker != nil, detail: model.dependencies.docker?.path ?? "",
                        link: "https://docs.ddev.com/en/stable/users/install/docker-installation/")
             dependency("Docker engine", ready: model.dependencies.engine, detail: model.dependencies.reason, link: nil)
-            dependency("Visual Studio Code", ready: model.dependencies.editor, detail: "Optional", link: "https://code.visualstudio.com/docs/setup/mac")
+            dependency(model.externalApplications.editorName, ready: model.externalApplications.editor != nil,
+                       detail: "Optional", link: model.externalApplications.editorID.isEmpty ? "https://code.visualstudio.com/docs/setup/mac" : nil)
             HStack {
                 Button("Detect Again") { Task { await model.refresh(redetect: true, report: true) } }.buttonStyle(.borderedProminent)
                     .disabled(model.refreshing)
@@ -474,9 +477,10 @@ struct ProjectActions: View {
         Button("Restart") { operate(.restart) }.disabled(busy || project.status != .running)
         Divider()
         Button("Open Website") { Task { await model.openWebsite(project, useDefaultBrowser: false) } }.disabled(!model.canOpenWebsite(project))
-        Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(busy)
+        Button(model.externalApplications.databaseLabel) { Task { await model.openDatabase(project) } }.disabled(busy)
+        Button("Database Connection Details…") { Task { await model.openDatabase(project, manual: true) } }.disabled(busy)
         Button("Open Mailpit") { open(project.mailpit) }.disabled(project.mailpit == nil || project.status != .running)
-        Button("Open in Editor") { Task { do { try await Desktop.editor(project.root) } catch { model.show(error) } } }
+        Button(model.externalApplications.editorID.isEmpty ? "Open in Editor" : model.externalApplications.editorLabel) { Task { await model.openInEditor(project, useLegacyEditor: true) } }
         Button("Reveal in Finder") { Desktop.reveal(project.root) }
         Button("Open in Terminal") { Task { do { try await Desktop.terminal(project.root) } catch { model.show(error) } } }
         Divider()

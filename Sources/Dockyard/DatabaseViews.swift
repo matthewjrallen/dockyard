@@ -196,7 +196,7 @@ struct BackupsPanel: View {
                     }
                     Button("Refresh Backups") { Task { await load() } }
                 } label: { Image(systemName: "folder").accessibilityLabel("Backup Folder") }.fixedSize()
-                Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(model.busy[project.id] != nil || !model.dependencies.ready)
+                Button(model.externalApplications.databaseLabel) { Task { await model.openDatabase(project) } }.disabled(model.busy[project.id] != nil || !model.dependencies.ready)
                 Button("Import…") { model.sheet = .importDump(project, nil) }.disabled(model.busy[project.id] != nil)
                 Button("New Backup…") { model.sheet = .export(project) }.buttonStyle(.borderedProminent)
                     .disabled(project.status != .running || model.busy[project.id] != nil)

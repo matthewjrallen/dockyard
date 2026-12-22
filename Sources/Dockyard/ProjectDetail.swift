@@ -90,9 +90,10 @@ struct ProjectDetail: View {
 
     private func actionRow(compact: Bool) -> some View {
         HStack(spacing: 8) {
-            Button { Task { await model.openInVSCode(project) } } label: {
-                Label("Open in VS Code", systemImage: "chevron.left.forwardslash.chevron.right")
-            }.accessibilityLabel("Open in VS Code").help("Open the project folder in Visual Studio Code")
+            Button { Task { await model.openInEditor(project) } } label: {
+                ExternalActionLabel(title: model.externalApplications.editorLabel, symbol: "chevron.left.forwardslash.chevron.right",
+                                    icon: model.externalApplications.editor?.icon)
+            }.help("Open the project folder in " + model.externalApplications.editorName)
             Button { Task { await model.openWebsite(project) } } label: {
                 Label("Open Website", systemImage: "arrow.up.right.square")
             }.buttonStyle(.borderedProminent)
@@ -221,7 +222,7 @@ struct OverviewPanel: View {
 
     @ViewBuilder private var environmentButtons: some View {
         Button("Change PHP Version…") { model.detailTab = .configuration }
-        Button("Open Database") { Task { await model.openDatabase(project) } }.disabled(model.busy[project.id] != nil)
+        Button(model.externalApplications.databaseLabel) { Task { await model.openDatabase(project) } }.disabled(model.busy[project.id] != nil)
         Button("Edit Configuration") { model.detailTab = .configuration }
         Button("Run Diagnostics") {
             model.detailTab = .diagnostics

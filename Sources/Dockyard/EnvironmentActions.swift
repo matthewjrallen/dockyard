@@ -6,18 +6,28 @@ enum DatabaseApplication: String, CaseIterable, Identifiable {
     case tableplus = "TablePlus", tablepro = "TablePro", sequelace = "Sequel Ace", dbeaver = "DBeaver", querious = "Querious"
     var id: Self { self }
     var command: String { rawValue.lowercased().replacingOccurrences(of: " ", with: "") }
+    var bundleIDs: [String] {
+        switch self {
+        case .tableplus: ["com.tinyapp.TablePlus"]
+        case .tablepro: ["com.TablePro"]
+        case .sequelace: ["com.sequel-ace.sequel-ace"]
+        case .dbeaver: ["org.jkiss.dbeaver.core.product", "org.jkiss.dbeaver.core"]
+        case .querious: ["com.araelium.querious"]
+        }
+    }
 
-    @MainActor var installed: Bool {
-        let bundleIDs: [Self: String] = [.tableplus: "com.tinyapp.TablePlus", .sequelace: "com.sequel-ace.sequel-ace",
-                                         .dbeaver: "org.jkiss.dbeaver.core.product", .querious: "com.araelium.querious"]
-        if let id = bundleIDs[self], NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) != nil { return true }
-        return ["/Applications", "/Applications/Setapp", FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications").path]
-            .contains { FileManager.default.fileExists(atPath: $0 + "/" + rawValue + ".app") }
+    func scheme(for engine: LocalDatabaseConnection.Engine) -> String? {
+        switch (self, engine) {
+        case (.tableplus, .postgresql), (.tablepro, .postgresql): "postgresql"
+        case (.tableplus, .mysql), (.tablepro, .mysql), (.sequelace, .mysql), (.sequelace, .mariadb): "mysql"
+        case (.tableplus, .mariadb), (.tablepro, .mariadb): "mariadb"
+        default: nil
+        }
     }
 }
 
 @MainActor extension WorkspaceModel {
-    var environmentStorage: URL { URL.applicationSupportDirectory.appending(path: "Dockyard/Environment", directoryHint: .isDirectory) }
+    var environmentStorage: URL { DockyardStorage.applicationSupport.appending(path: "Environment", directoryHint: .isDirectory) }
     var environmentHistory: EnvironmentHistory { EnvironmentHistory(root: environmentStorage.appending(path: "History")) }
 
     func environmentContext() async throws -> (EnvironmentService, CreationCapabilities) {
@@ -95,53 +105,75 @@ enum DatabaseApplication: String, CaseIterable, Identifiable {
     }
 
     func copyDatabasePassword(_ project: Project) async {
-        do {
-            guard let cli else { throw DockyardError("DDEV is not available.") }
-            let endpoint = try await cli.docker.requireLocal()
-            _ = try await Database(ddev: cli).verifyTarget(project, endpoint: endpoint)
-            let output = try await EnvironmentService(cli).output(["describe", "-j"], for: project, on: endpoint)
-            let raw = ProjectJSON.objects(output).last?["raw"] as? [String: Any]
-            let connection = raw?["dbinfo"] as? [String: Any]
-            let password = ProjectJSON.text(connection?["password"])
-            guard !password.isEmpty else { throw DockyardError("DDEV did not report a local database password.") }
-            Desktop.copy(password)
-        } catch { show(error) }
+        do { Desktop.copy(try await databasePassword(project)) }
+        catch { show(error) }
     }
 
-    func openDatabase(_ project: Project) async {
-        guard let cli else { return }
-        let selected = UserDefaults.standard.string(forKey: "environmentDatabaseApplication") ?? ""
-        let applications = DatabaseApplication.allCases.filter(\.installed)
-        guard let app = selected.isEmpty ? applications.first : applications.first(where: { $0.rawValue == selected }) else {
-            show(DockyardError("The selected database application is unavailable.", detail: "Choose an installed client in Settings → Integrations."))
-            return
-        }
-        await withOperation([project], name: "Open Database") {
-            try await record(project, name: "Open Database", command: "ddev " + app.command) {
-                let endpoint = try await cli.docker.requireLocal()
-                let service = EnvironmentService(cli)
-                let fresh = try await cli.verify(project, endpoint: endpoint)
-                if fresh.status != .running {
-                    guard fresh.status == .stopped,
-                          confirmEnvironment("Start \(project.name) and open its database?",
-                                             detail: "Dockyard will resolve the published port after start.", button: "Start Project") else { return }
-                    _ = try await service.output(["start"], for: project, on: endpoint, timeout: nil)
-                }
-                let verified = try await Database(ddev: cli).verifyTarget(project, endpoint: endpoint)
-                guard verified.databaseConnection["published_port"] != nil else { throw DockyardError("The running database has no published port.") }
-                let help = try await service.output(["--help"], for: project, on: endpoint)
-                guard help.split(whereSeparator: \.isNewline).contains(where: { line in
-                    line.split(whereSeparator: \.isWhitespace).first == Substring(app.command)
-                }) else {
-                    throw DockyardError("DDEV does not offer the \(app.rawValue) integration for this project.")
-                }
-                guard try await cli.verify(project, endpoint: endpoint).status == .running else {
-                    throw DockyardError("The project stopped before the database client could open.")
-                }
-                _ = try await service.output([app.command], for: project, on: endpoint)
+    fileprivate func databasePassword(_ project: Project, matching connection: LocalDatabaseConnection? = nil) async throws -> String {
+        guard let cli else { throw DockyardError("DDEV is not available.") }
+        let endpoint = try await cli.docker.requireLocal()
+        let verified = try await Database(ddev: cli).verifyTarget(project, endpoint: endpoint)
+        let output = try await EnvironmentService(cli).output(["describe", "-j"], for: project, on: endpoint)
+        if let connection {
+            let described = try ProjectJSON.describe(output)
+            guard described.id == verified.id, described.name == verified.name, described.status == .running,
+                  try LocalDatabaseConnection(project: described) == connection else {
+                throw DockyardError("The database connection changed.", detail: "Reopen Connection Details to check its current port.")
             }
-            _ = try? await details(project)
         }
+        let raw = ProjectJSON.objects(output).last?["raw"] as? [String: Any]
+        let fields = raw?["dbinfo"] as? [String: Any]
+        let password = ProjectJSON.text(fields?["password"])
+        guard !password.isEmpty else { throw DockyardError("DDEV did not report a local database password.") }
+        return password
+    }
+
+    func openDatabase(_ project: Project, manual: Bool = false) async {
+        guard let cli else { return }
+        do {
+            let (client, application) = try externalApplications.databaseApplication()
+            let legacy = !manual && !externalApplications.usesDirectDatabaseLaunch
+            await withOperation([project], name: "Open Database") {
+                try await record(project, name: "Open Database", command: legacy ? "ddev " + client.command : "Open " + client.rawValue) {
+                    let endpoint = try await cli.docker.requireLocal()
+                    let service = EnvironmentService(cli)
+                    let fresh = try await cli.verify(project, endpoint: endpoint)
+                    if fresh.status != .running {
+                        guard fresh.status == .stopped,
+                              confirmEnvironment("Start \(project.name) and open its database?",
+                                                 detail: "Dockyard will resolve the published port after start.", button: "Start Project") else { return }
+                        _ = try await service.output(["start"], for: project, on: endpoint, timeout: nil)
+                    }
+                    let verified = try await Database(ddev: cli).verifyTarget(project, endpoint: endpoint)
+                    if legacy {
+                        guard verified.databaseConnection["published_port"] != nil else { throw DockyardError("The running database has no published port.") }
+                        let help = try await service.output(["--help"], for: project, on: endpoint)
+                        if help.split(whereSeparator: \.isNewline).contains(where: {
+                            $0.split(whereSeparator: \.isWhitespace).first == Substring(client.command)
+                        }) {
+                            guard try await cli.verify(project, endpoint: endpoint).status == .running else {
+                                throw DockyardError("The project stopped before the database client could open.")
+                            }
+                            do {
+                                _ = try await service.output([client.command], for: project, on: endpoint)
+                                return
+                            } catch {
+                                // The installed DDEV integration may not support this app or engine.
+                            }
+                        }
+                    }
+                    let connection = try LocalDatabaseConnection(project: verified)
+                    if !manual, let scheme = client.scheme(for: connection.engine), application.acceptsScheme(scheme),
+                       let url = connection.url(scheme: scheme) {
+                        // Launch Services targets the selected bundle. The URL contains no password.
+                        if (try? await Desktop.open(url, with: application.url)) != nil { return }
+                    }
+                    CompanionController.shared.openProject(id: project.id, tab: .database)
+                    sheet = .databaseConnection(project, client, connection)
+                }
+                _ = try? await details(project)
+            }
+        } catch { show(error) }
     }
 }
 
@@ -182,13 +214,51 @@ struct EnvironmentSettings: View {
     }
 }
 
-struct DatabaseApplicationSetting: View {
-    @AppStorage("environmentDatabaseApplication") private var selected = ""
+
+struct DatabaseConnectionSheet: View {
+    let model: WorkspaceModel
+    let project: Project
+    let client: DatabaseApplication
+    let connection: LocalDatabaseConnection
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    @State private var error: String?
+
     var body: some View {
-        Picker("Database application", selection: $selected) {
-            Text("First available").tag("")
-            ForEach(DatabaseApplication.allCases) { app in
-                Text(app.installed ? app.rawValue : app.rawValue + " (unavailable)").tag(app.rawValue)
+        WorkflowLayout(title: "Connect to \(project.name)", project: client.rawValue) {
+            Form {
+                Section {
+                    LabeledContent("Engine", value: connection.engine.title)
+                    LabeledContent("Host", value: connection.host)
+                    LabeledContent("Port", value: String(connection.port))
+                    LabeledContent("Database", value: connection.database)
+                    LabeledContent("Username", value: connection.username)
+                }.textSelection(.enabled)
+                Text("Create a connection in \(client.rawValue) with these values. Use Copy Password when the client prompts for it.")
+                    .foregroundStyle(.secondary)
+                Button(copied ? "Copy Password Again" : "Copy Password") {
+                    Task {
+                        do {
+                            Desktop.copy(try await model.databasePassword(project, matching: connection))
+                            copied = true
+                            error = nil
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }.formStyle(.grouped).frame(idealHeight: 335)
+        } actions: {
+            Button("Done", role: .cancel) { dismiss() }
+            Button("Open \(client.rawValue)") {
+                Task {
+                    do {
+                        model.externalApplications.refresh()
+                        guard let application = model.externalApplications.installedDatabases[client] else {
+                            throw DockyardError("\(client.rawValue) is unavailable. Choose a replacement in Settings → External Applications.")
+                        }
+                        _ = try await NSWorkspace.shared.openApplication(at: application.url, configuration: .init())
+                    } catch { self.error = error.localizedDescription }
+                }
             }
         }
     }

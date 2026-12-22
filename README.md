@@ -22,7 +22,7 @@ The wizard can install a new WordPress site, reuse existing website files, or im
 ## Workspace
 
 - Search, sort, filter and favourite projects. Double-click a project to open details.
-- Start, stop and restart projects. Use **Open in VS Code** and **Open Website** in the project header. Additional actions include Mailpit, Finder, a configured editor and an external terminal.
+- Start, stop and restart projects. Open the project folder in your chosen editor or use **Open Website** in the project header. Additional actions include Mailpit, Finder, a configured editor and an external terminal.
 - View configuration, including override files and raw YAML, and read service logs.
 - Export SQL or Gzip SQL, manage backups and import trusted dumps. The default destination is the project’s backups folder.
 - Inspect WordPress, preview replacements, export transformed SQL or back up and modify the local database.
@@ -32,9 +32,13 @@ The wizard can install a new WordPress site, reuse existing website files, or im
 
 ## Menu bar companion
 
-Click the Dockyard icon in the macOS menu bar to see favourites, running and stopped projects. Start a stopped project with its play button. Select a row for quick actions or open its actions menu for exports, logs, Finder and the integrated terminal. Open the Docker resource overview to see the full workspace dashboard.
+Click the Dockyard mark and running count in the menu bar to open the companion. Search and sort projects, collapse a section, or expand a project for its quick actions. The project menu also opens exports, logs, Finder and the integrated terminal. **Docker Resources** expands to show aggregate usage and a link to the workspace dashboard.
+
+Use **Detach Drawer** to move the companion to a resizable window. **Reattach to Menu Bar** returns it to the menu bar. Closing the detached window returns the companion to its attached mode. Dockyard restores the detached frame and keeps your search, expanded projects and scroll position as you switch between presentations.
 
 Use **Quick Backup** for the saved destination, filename, compression and database. **Export Database As** opens the export sheet. Dockyard asks before temporarily starting a stopped project for Quick Backup. Use **Actions → Back Up All Projects** to select multiple projects and opt into temporary startup. Quitting Dockyard leaves running DDEV projects and Docker containers running.
+
+**Settings → External Applications** lets you select a Code Editor and Database Client independently. The editor opens the project root. The database action verifies the project and resolves its current published port. For clients that accept a database URL, Dockyard opens the selected application with those fields. Use **Database Connection Details** for manual setup and **Copy Password** if the client prompts for it.
 
 **Settings → Menu Bar** controls the status item format, project sorting, refresh intervals, notifications, global keyboard shortcut and launch at login. Choose Dock and Menu Bar, Menu Bar Only or Dock Only. The global shortcut starts unassigned. Time-based reminders and automatic shutdown start disabled. Timing begins when Dockyard observes a running project. Automatic shutdown requires a delivered warning and skips projects with open Dockyard terminal sessions or protected operations.
 

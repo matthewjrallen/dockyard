@@ -4,18 +4,27 @@ import DockyardCore
 import ServiceManagement
 import SwiftUI
 
-@MainActor @Observable final class CompanionController: NSObject, NSPopoverDelegate {
-    enum SettingsDestination { case menuBar, integrations }
+@MainActor @Observable final class CompanionController: NSObject {
+    enum SettingsDestination { case menuBar, integrations, externalApplications }
 
     static let shared = CompanionController()
-    static let workspaceURL = URL(string: "dockyard-workspace://open/workspace")!
+    static let workspaceURL: URL = {
+        let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        let schemes = types?.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        let scheme = schemes?.first ?? "dockyard-workspace"
+        return URL(string: scheme + "://open/workspace")!
+    }()
 
     let model = WorkspaceModel()
     let notifications = CompanionNotifications()
     let sessionID = UUID()
     @ObservationIgnored lazy var monitor = CompanionMonitor(self)
     private let shortcut = CompanionShortcut()
-    private let popover = NSPopover()
+    @ObservationIgnored private lazy var drawer = CompanionDrawer(self)
+    let drawerState = CompanionDrawerState()
+    private(set) var panelDetached = false
+    private(set) var drawerFocused = false
+    private(set) var focusRequest = 0
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private(set) weak var workspaceWindow: NSWindow?
@@ -26,6 +35,7 @@ import SwiftUI
     private var lastStatus: StatusAppearance?
     private var images: [StatusAppearance.Badge: NSImage] = [:]
     private(set) var panelVisible = false
+    var presentsDrawerNotices: Bool { panelVisible && (!panelDetached || drawerFocused || !model.workspaceVisible) }
     private(set) var searchRequest = 0
     private(set) var settingsRequest = 0
     private(set) var settingsDestination: SettingsDestination?
@@ -70,9 +80,6 @@ import SwiftUI
     func start(loginLaunch: Bool) {
         guard !started else { return }
         started = true
-        popover.behavior = .transient
-        popover.delegate = self
-        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         applyVisibility()
         registerShortcut()
         notifications.start()
@@ -129,7 +136,7 @@ import SwiftUI
             if statusItem == nil { openWorkspace(search: true) }
             else {
                 pendingPanelSearch = true
-                if !panelVisible { togglePanel() }
+                if let button = statusItem?.button { drawer.reveal(at: button) }
                 searchRequest += 1
             }
         }
@@ -153,10 +160,16 @@ import SwiftUI
             // Make the Dock available before removing the menu bar entry.
             NSApp.setActivationPolicy(.regular)
             dismissPanel()
+            drawer.closeDetached()
             NSStatusBar.system.removeStatusItem(statusItem)
             self.statusItem = nil
         }
-        NSApp.setActivationPolicy(preferences.visibility == .menuBar && statusItem?.button != nil ? .accessory : .regular)
+        updateActivationPolicy()
+    }
+
+    private func updateActivationPolicy() {
+        NSApp.setActivationPolicy(preferences.visibility == .menuBar && statusItem?.button != nil && !panelDetached
+                                  ? .accessory : .regular)
     }
 
     func updateStatusItem() {
@@ -186,31 +199,32 @@ import SwiftUI
         if images[badge] == nil { images[badge] = makeMark(badge) }
         button.image = images[badge]
         button.title = title
-        button.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        button.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         button.toolTip = description
-        button.setAccessibilityLabel([description, title].filter { !$0.isEmpty }.joined(separator: ", "))
+        let running = preferences.display.hasCount && preferences.showCount && model.dependencies.ready
+            ? "\(model.runningCount) running \(model.runningCount == 1 ? "project" : "projects")" : ""
+        button.setAccessibilityLabel([description, running, preferences.display.hasResources ? title : ""]
+            .filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     private func makeMark(_ badge: StatusAppearance.Badge) -> NSImage {
-        // The app icon's gantry and suspended container, redrawn for a 16-point template.
-        let size = NSSize(width: badge == .none ? 16 : 25, height: 16)
+        // Match Lookout’s 18-point artwork and trailing status item spacing.
+        let size = NSSize(width: badge == .none ? 18 : 23, height: 18)
         let symbol = NSImage(systemSymbolName: badge.rawValue, accessibilityDescription: nil)
         let image = NSImage(size: size, flipped: false) { _ in
             NSColor.black.setStroke()
-            let line = NSBezierPath()
-            line.lineWidth = 1.35
-            line.lineCapStyle = .round
-            line.lineJoinStyle = .round
-            line.move(to: NSPoint(x: 2.5, y: 3.5))
-            line.line(to: NSPoint(x: 2.5, y: 13.5))
-            line.line(to: NSPoint(x: 13.5, y: 13.5))
-            line.move(to: NSPoint(x: 9.5, y: 13))
-            line.line(to: NSPoint(x: 9.5, y: 9.5))
-            line.move(to: NSPoint(x: 1.5, y: 2))
-            line.line(to: NSPoint(x: 14.5, y: 2))
-            line.stroke()
-            NSBezierPath(roundedRect: NSRect(x: 6, y: 5, width: 7, height: 4.5), xRadius: 0.7, yRadius: 0.7).stroke()
-            symbol?.draw(in: NSRect(x: 16, y: 0.5, width: 8.5, height: 8.5))
+            NSColor.black.setFill()
+            for (x, y) in [(2.0, 3.0), (4.0, 9.4)] {
+                let box = NSBezierPath(roundedRect: NSRect(x: x, y: y, width: 12.5, height: 5.2),
+                                       xRadius: 1, yRadius: 1)
+                box.lineWidth = 1.25
+                box.stroke()
+                for rib in [3.0, 6.2, 9.4] {
+                    NSBezierPath(roundedRect: NSRect(x: x + rib, y: y + 1.2, width: 1.05, height: 2.8),
+                                 xRadius: 0.5, yRadius: 0.5).fill()
+                }
+            }
+            symbol?.draw(in: NSRect(x: 16, y: 0.5, width: 7, height: 7))
             return true
         }
         image.isTemplate = true
@@ -218,29 +232,35 @@ import SwiftUI
     }
 
     @objc func togglePanel() {
-        if popover.isShown { dismissPanel(); return }
-        guard let button = statusItem?.button else { return }
-        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.contentViewController = NSHostingController(rootView: CompanionPanelRoot(companion: self))
-        popover.contentSize = NSSize(width: 392, height: 450)
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        panelVisible = popover.isShown
-        if panelVisible { monitor.panelOpened() }
-        else { popover.contentViewController = nil }
+        if let button = statusItem?.button { drawer.toggle(at: button) }
     }
 
-    func dismissPanel() {
-        if popover.isShown { popover.performClose(nil) }
+    func dismissPanel() { drawer.dismissAttached() }
+    func dismissCurrentDrawer() { drawer.dismissCurrent() }
+    func detachPanel() { drawer.detach() }
+
+    func reattachPanel() {
+        drawer.closeDetached()
+        if let button = statusItem?.button { drawer.reveal(at: button) }
     }
 
-    func popoverDidShow(_ notification: Notification) {
-        popover.contentViewController?.view.window?.makeKey()
+    func drawerVisibilityChanged(_ visible: Bool) {
+        guard visible != panelVisible else { return }
+        panelVisible = visible
+        if visible, started { monitor.panelOpened() }
     }
 
-    func popoverDidClose(_ notification: Notification) {
-        panelVisible = false
-        popover.contentViewController = nil
+    func drawerDetachedChanged(_ detached: Bool) {
+        panelDetached = detached
+        updateActivationPolicy()
     }
+
+    func drawerDidFocus() {
+        drawerFocused = true
+        focusRequest += 1
+    }
+
+    func drawerDidResignFocus() { drawerFocused = false }
 
     func attachWorkspace(_ window: NSWindow) {
         workspaceWindow = window
