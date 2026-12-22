@@ -12,7 +12,10 @@ struct WorkflowLayout<Content: View, Actions: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.title2.weight(.semibold))
-                Text(project).font(.callout).foregroundStyle(.secondary)
+                Text(project)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .help(project)
             }.padding(20)
             Divider()
             content
@@ -31,6 +34,7 @@ struct ExportSheet: View {
     @State private var filename = ""
     @State private var format = PreferenceStore.format
     @State private var directory: URL?
+    private var destination: URL { directory ?? PreferenceStore.directory(for: project) }
 
     var body: some View {
         WorkflowLayout(title: "Export database", project: project.name) {
@@ -39,14 +43,14 @@ struct ExportSheet: View {
                 Picker("Format", selection: $format) { ForEach(SQLFormat.allCases) { Text($0.title).tag($0) } }
                 TextField("Save as", text: $filename)
                 LabeledContent("Destination") {
-                    Text((directory ?? PreferenceStore.directory(for: project)).path).lineLimit(1).truncationMode(.middle)
+                    Text(destination.path).lineLimit(1).truncationMode(.middle).help(destination.path)
                 }
                 if model.status(project) == .stopped {
                     Toggle("Temporarily start this project", isOn: $temporaryStart)
                 }
                 Button("Choose Destination…") {
                     Task {
-                        if let url = await Desktop.destination(filename, format: format, location: directory ?? PreferenceStore.directory(for: project)) {
+                        if let url = await Desktop.destination(filename, format: format, location: destination) {
                             filename = url.lastPathComponent
                             directory = url.deletingLastPathComponent()
                         }
@@ -75,7 +79,7 @@ struct ExportSheet: View {
         if SQLFormat.detect(URL(fileURLWithPath: file)) != format { file += "." + format.rawValue }
         do { try BackupFiles.validateName(file); try Database.validateName(database) }
         catch { dismiss(); model.show(error); return }
-        let output = (directory ?? PreferenceStore.directory(for: project)).appending(path: file)
+        let output = destination.appending(path: file)
         dismiss()
         Task {
             await model.withOperation([project], name: "Exporting database") {
@@ -107,6 +111,8 @@ struct ImportSheet: View {
             Form {
                 LabeledContent("SQL file") {
                     Text(source?.lastPathComponent ?? "Select a SQL file").foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(source?.path ?? "Select a SQL file")
                     Button("Choose…") { pick() }
                 }
                 TextField("Target database", text: $database)
@@ -368,6 +374,8 @@ struct ReplaceSheet: View {
     @State private var error: String?
     @State private var confirm = false
 
+    private var localWebsite: String { project.primaryURL?.absoluteString ?? "Unavailable" }
+
     var body: some View {
         WorkflowLayout(title: "Search & replace", project: backup?.url.lastPathComponent ?? project.name + "  ·  WordPress database") {
             Form {
@@ -376,7 +384,12 @@ struct ReplaceSheet: View {
                         Picker("Operation", selection: $mode) { ForEach(ReplaceMode.allCases) { Text($0.rawValue).tag($0) } }
                     }
                     Picker("Preset", selection: $preset) { ForEach(ReplacePreset.allCases) { Text($0.rawValue).tag($0) } }
-                    TextField("Local website", text: .constant(project.primaryURL?.absoluteString ?? "Unavailable")).disabled(true)
+                    LabeledContent("Local website") {
+                        Text(localWebsite).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                            .textSelection(.enabled)
+                            .help(localWebsite)
+                    }
                     TextField("Production URL", text: $projectPreferences.production)
                     TextField("Staging URL", text: $projectPreferences.staging)
                     Button("Save Project URLs") { saveURLs() }
@@ -414,7 +427,8 @@ struct ReplaceSheet: View {
                     }
                 }
                 if let error { Section { Text(error).foregroundStyle(.red) } }
-            }.formStyle(.grouped).frame(width: 580, height: 505)
+            }.formStyle(.grouped)
+                .frame(idealHeight: 430)
                 .disabled(loading)
         } actions: {
             if loading { ProgressView().controlSize(.small) }
