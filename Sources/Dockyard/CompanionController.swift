@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import Combine
 import DockyardCore
 import ServiceManagement
 import SwiftUI
@@ -22,6 +23,7 @@ import SwiftUI
     private let shortcut = CompanionShortcut()
     @ObservationIgnored private lazy var drawer = CompanionDrawer(self)
     let drawerState = CompanionDrawerState()
+    let drawerKeys = PassthroughSubject<CompanionDrawerKey, Never>()
     private(set) var panelDetached = false
     private(set) var drawerFocused = false
     private(set) var focusRequest = 0

@@ -58,11 +58,14 @@ private struct CompanionPanel: View {
                 searchFocused = true
             }
         }
-        .onChange(of: companion.focusRequest, initial: true) { _, _ in searchFocused = true }
-        .onExitCommand {
-            if !state.search.isEmpty { state.search = ""; searchFocused = true }
-            else { companion.dismissCurrentDrawer() }
+        .onChange(of: companion.focusRequest, initial: true) { _, _ in focusSearch() }
+        .onChange(of: searchFocused) { _, focused in
+            if focused { state.keyboardProject = nil }
         }
+        .onReceive(companion.drawerKeys) { key in
+            if (attachedHeight == nil) == companion.panelDetached { handleKey(key) }
+        }
+        .onExitCommand { dismissFromKeyboard() }
     }
 
     private var popoverCornerRadius: CGFloat {
@@ -114,11 +117,6 @@ private struct CompanionPanel: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(palette.secondaryText).accessibilityHidden(true)
                 TextField("Search projects", text: $state.search)
                     .textFieldStyle(.plain).focused($searchFocused)
-                    .onKeyPress(.downArrow) {
-                        guard let first = visibleProjects.first else { return .ignored }
-                        focus(first.id)
-                        return .handled
-                    }
                 if !state.search.isEmpty {
                     Button("Clear Search", systemImage: "xmark.circle.fill") { state.search = ""; searchFocused = true }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -239,9 +237,44 @@ private struct CompanionPanel: View {
         CompanionProjects.Section.allCases.filter { !state.collapsedSections.contains($0) }.flatMap { list[$0] ?? [] }
     }
 
-    private func focus(_ id: Project.ID) {
-        scroll.scrollTo(id: id)
-        cardFocus = id
+    private func focusSearch() {
+        state.keyboardProject = nil
+        searchFocused = true
+    }
+
+    private func dismissFromKeyboard() {
+        if !state.search.isEmpty { state.search = ""; focusSearch() }
+        else { companion.dismissCurrentDrawer() }
+    }
+
+    private func handleKey(_ key: CompanionDrawerKey) {
+        let projects = visibleProjects
+        let selected = state.keyboardProject ?? cardFocus
+        let index = projects.firstIndex { $0.id == selected }
+        switch key {
+        case .move(let direction):
+            guard !projects.isEmpty else { return }
+            let next = (index ?? (direction > 0 ? -1 : 1)) + direction
+            if next < 0 { focusSearch(); return }
+            let id = projects[min(projects.count - 1, next)].id
+            searchFocused = false
+            state.keyboardProject = id
+            scroll.scrollTo(id: id)
+            cardFocus = id
+        case .activate:
+            if let index { toggleDetails(projects[index]) }
+        case .search:
+            focusSearch()
+        case .dismiss:
+            dismissFromKeyboard()
+        }
+    }
+
+    private func toggleDetails(_ project: Project) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+            state.expandedProject = state.expandedProject == project.id ? nil : project.id
+        }
+        if state.expandedProject != nil { Task { await model.loadCompanionDetails(project) } }
     }
 
     private var projectList: some View {
@@ -261,18 +294,7 @@ private struct CompanionPanel: View {
                         if !state.collapsedSections.contains(section) {
                             ForEach(projects) { project in
                                 CompanionProjectRow(companion: companion, project: project, expanded: state.expandedProject == project.id,
-                                                    focus: $cardFocus) {
-                                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
-                                        state.expandedProject = state.expandedProject == project.id ? nil : project.id
-                                    }
-                                    if state.expandedProject != nil { Task { await model.loadCompanionDetails(project) } }
-                                } move: { direction in
-                                    let visible = visibleProjects
-                                    guard let index = visible.firstIndex(where: { $0.id == project.id }) else { return }
-                                    let next = index + direction
-                                    if next < 0 { searchFocused = true }
-                                    else if visible.indices.contains(next) { focus(visible[next].id) }
-                                }
+                                                    focus: $cardFocus) { toggleDetails(project) }
                                 .id(project.id)
                             }
                         }
@@ -403,7 +425,6 @@ private struct CompanionProjectRow: View {
     let expanded: Bool
     let focus: FocusState<Project.ID?>.Binding
     let select: () -> Void
-    let move: (Int) -> Void
     @Environment(\.dockyardPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
@@ -450,8 +471,8 @@ private struct CompanionProjectRow: View {
         .background(cardBackground, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(focus.wrappedValue == project.id ? palette.focus : expanded ? palette.selectionBorder : palette.separator,
-                              lineWidth: focus.wrappedValue == project.id ? 2 : 1)
+                .strokeBorder(keyboardFocused ? palette.focus : expanded ? palette.selectionBorder : palette.separator,
+                              lineWidth: keyboardFocused ? 2 : 1)
                 .allowsHitTesting(false)
         }
         .onHover { hovering = $0 }
@@ -472,8 +493,6 @@ private struct CompanionProjectRow: View {
         }
         .buttonStyle(.plain)
         .focused(focus, equals: project.id)
-        .onKeyPress(.upArrow) { move(-1); return .handled }
-        .onKeyPress(.downArrow) { move(1); return .handled }
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
         .help(project.name + (expanded ? " · Hide actions" : " · Show actions"))
     }
@@ -493,6 +512,10 @@ private struct CompanionProjectRow: View {
                 Text(metadata).font(.caption).foregroundStyle(palette.secondaryText).lineLimit(1)
             }
         }
+    }
+
+    private var keyboardFocused: Bool {
+        focus.wrappedValue == project.id || companion.drawerState.keyboardProject == project.id
     }
 
     private var cardBackground: Color {

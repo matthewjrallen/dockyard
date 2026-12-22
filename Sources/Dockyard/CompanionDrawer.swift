@@ -2,10 +2,15 @@ import AppKit
 import DockyardCore
 import SwiftUI
 
+enum CompanionDrawerKey {
+    case move(Int), activate, search, dismiss
+}
+
 @MainActor @Observable final class CompanionDrawerState {
     var search = ""
     var filter = CompanionProjects.Filter.all
     var expandedProject: Project.ID?
+    var keyboardProject: Project.ID?
     var collapsedSections = Set<CompanionProjects.Section>()
     var resourcesExpanded = UserDefaults.standard.object(forKey: "companionResourcesExpanded") as? Bool ?? true {
         didSet { UserDefaults.standard.set(resourcesExpanded, forKey: "companionResourcesExpanded") }
@@ -28,6 +33,8 @@ import SwiftUI
     private var previousApplication: NSRunningApplication?
     private var restoresFocus = false
     private var closing = false
+    private var keyboardMonitor: Any?
+    private var trackingMenus = Set<ObjectIdentifier>()
 
     init(_ companion: CompanionController) {
         self.companion = companion
@@ -41,13 +48,15 @@ import SwiftUI
         center.addObserver(self, selector: #selector(windowResignedFocus(_:)), name: NSWindow.didResignKeyNotification, object: nil)
         center.addObserver(self, selector: #selector(applicationHidden), name: NSApplication.didHideNotification, object: nil)
         center.addObserver(self, selector: #selector(applicationShown), name: NSApplication.didUnhideNotification, object: nil)
+        center.addObserver(self, selector: #selector(menuBeganTracking(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
+        center.addObserver(self, selector: #selector(menuEndedTracking(_:)), name: NSMenu.didEndTrackingNotification, object: nil)
     }
 
     func toggle(at anchor: NSView) {
         if let window = detachedWindow {
             if NSApp.isActive, window.isVisible, window.isKeyWindow {
                 window.orderOut(nil)
-                companion.drawerVisibilityChanged(false)
+                setVisible(false)
             } else { reveal(at: anchor) }
         } else if popover.isShown {
             dismissAttached(restoreFocus: true)
@@ -61,7 +70,7 @@ import SwiftUI
             NSApp.activate()
             if detachedWindow.isMiniaturized { detachedWindow.deminiaturize(nil) }
             detachedWindow.makeKeyAndOrderFront(nil)
-            companion.drawerVisibilityChanged(detachedWindow.isVisible)
+            setVisible(detachedWindow.isVisible)
             return
         }
         guard !popover.isShown, !closing, let anchorWindow = anchor.window else { return }
@@ -74,21 +83,20 @@ import SwiftUI
         popover.contentSize = NSSize(width: Self.attachedWidth, height: height)
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
-        companion.drawerVisibilityChanged(popover.isShown)
+        setVisible(popover.isShown)
     }
 
     func dismissAttached(restoreFocus: Bool = false) {
         if !restoreFocus { restoresFocus = false }
         guard popover.isShown, !closing else { return }
         restoresFocus = restoreFocus
-        if restoreFocus { popover.performClose(nil) }
-        else { popover.close() }
+        popover.close()
     }
 
     func dismissCurrent() {
         if let detachedWindow {
             detachedWindow.orderOut(nil)
-            companion.drawerVisibilityChanged(false)
+            setVisible(false)
         } else { dismissAttached(restoreFocus: true) }
     }
 
@@ -123,10 +131,64 @@ import SwiftUI
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         window.contentMinSize = Self.detachedMinimum
-        companion.drawerVisibilityChanged(window.isVisible)
+        setVisible(window.isVisible)
     }
 
     func closeDetached() { detachedWindow?.close() }
+
+    private func setVisible(_ visible: Bool) {
+        companion.drawerVisibilityChanged(visible)
+        if visible, keyboardMonitor == nil {
+            keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self else { return event }
+                return handle(event)
+            }
+        } else if !visible, let keyboardMonitor {
+            NSEvent.removeMonitor(keyboardMonitor)
+            self.keyboardMonitor = nil
+            companion.drawerState.keyboardProject = nil
+        }
+    }
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        let window = detachedWindow ?? popover.contentViewController?.view.window
+        guard let window, window.isKeyWindow, event.window === window,
+              trackingMenus.isEmpty, !closing else { return event }
+        let state = companion.drawerState
+        if event.type != .keyDown || event.keyCode == 48 {
+            state.keyboardProject = nil
+            return event
+        }
+        guard (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let key: CompanionDrawerKey
+        switch (event.keyCode, modifiers) {
+        case (125, []): key = .move(1)
+        case (126, []): key = .move(-1)
+        case (36, []), (49, []), (76, []):
+            guard state.keyboardProject != nil else { return event }
+            if event.isARepeat { return nil }
+            key = .activate
+        case (53, []):
+            if event.isARepeat { return nil }
+            key = .dismiss
+        default:
+            guard modifiers == .command, ["f", "l"].contains(event.charactersIgnoringModifiers?.lowercased() ?? "")
+            else { return event }
+            if event.isARepeat { return nil }
+            key = .search
+        }
+        companion.drawerKeys.send(key)
+        return nil
+    }
+
+    @objc private func menuBeganTracking(_ notification: Notification) {
+        if let menu = notification.object as? NSMenu { trackingMenus.insert(ObjectIdentifier(menu)) }
+    }
+
+    @objc private func menuEndedTracking(_ notification: Notification) {
+        if let menu = notification.object as? NSMenu { trackingMenus.remove(ObjectIdentifier(menu)) }
+    }
 
     @objc private func applicationActivated() {
         guard popover.isShown, !closing, let window = popover.contentViewController?.view.window else { return }
@@ -149,12 +211,12 @@ import SwiftUI
     }
 
     @objc private func applicationHidden() {
-        if detachedWindow != nil { companion.drawerVisibilityChanged(false) }
+        if detachedWindow != nil { setVisible(false) }
     }
 
     @objc private func applicationShown() {
         if let detachedWindow, detachedWindow.isVisible, !detachedWindow.isMiniaturized {
-            companion.drawerVisibilityChanged(true)
+            setVisible(true)
         }
     }
 
@@ -172,7 +234,7 @@ import SwiftUI
         let presented = attachedWindow ?? popover.contentViewController?.view.window
         attachedWindow = nil
         popover.contentViewController = nil
-        if detachedWindow?.isVisible != true { companion.drawerVisibilityChanged(false) }
+        if detachedWindow?.isVisible != true { setVisible(false) }
 
         if NSApp.isActive, let previous, !previous.isTerminated,
            !NSApp.windows.contains(where: { $0 !== presented && $0.isVisible && $0.canBecomeKey }) {
@@ -183,8 +245,8 @@ import SwiftUI
 
     func windowDidMove(_ notification: Notification) { saveFrame() }
     func windowDidResize(_ notification: Notification) { saveFrame() }
-    func windowDidMiniaturize(_ notification: Notification) { companion.drawerVisibilityChanged(false) }
-    func windowDidDeminiaturize(_ notification: Notification) { companion.drawerVisibilityChanged(true) }
+    func windowDidMiniaturize(_ notification: Notification) { setVisible(false) }
+    func windowDidDeminiaturize(_ notification: Notification) { setVisible(true) }
 
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         let minimum = sender.frameRect(forContentRect: NSRect(origin: .zero, size: Self.detachedMinimum)).size
@@ -195,7 +257,7 @@ import SwiftUI
         guard let detachedWindow, notification.object as? NSWindow === detachedWindow else { return }
         saveFrame()
         self.detachedWindow = nil
-        companion.drawerVisibilityChanged(false)
+        setVisible(false)
         companion.drawerDetachedChanged(false)
     }
 
