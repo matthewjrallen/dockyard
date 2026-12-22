@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix clipping in the WordPress Search & Replace dialog, including when opened from a database backup, and keep its actions visible while the form scrolls.
+
 ## 1.3.2
 
 - Keep WordPress site details visible if the plugin or theme list fails to load.
