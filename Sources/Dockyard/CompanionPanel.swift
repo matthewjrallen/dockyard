@@ -4,20 +4,30 @@ import SwiftUI
 
 struct CompanionPanelRoot: View {
     let companion: CompanionController
-    var attachedHeight: CGFloat?
+    let attachedHeight: CGFloat?
+    private let initialScrollOffset: CGFloat
     @AppStorage("appearance") private var appearance = AppearanceMode.system
     @AppStorage(DockyardTheme.key) private var theme = DockyardTheme.tidal
     @Environment(\.colorScheme) private var systemScheme
 
+    init(companion: CompanionController, attachedHeight: CGFloat? = nil) {
+        self.companion = companion
+        self.attachedHeight = attachedHeight
+        initialScrollOffset = companion.drawerState.scrollOffset
+    }
+
     var body: some View {
-        ThemedScene(theme: theme) { CompanionPanel(companion: companion, attachedHeight: attachedHeight) }
+        ThemedScene(theme: theme) {
+            CompanionPanel(companion: companion, attachedHeight: attachedHeight, initialScrollOffset: initialScrollOffset)
+        }
             .environment(\.colorScheme, appearance == .light ? .light : appearance == .dark ? .dark : systemScheme)
     }
 }
 
 private struct CompanionPanel: View {
     let companion: CompanionController
-    var attachedHeight: CGFloat?
+    let attachedHeight: CGFloat?
+    let initialScrollOffset: CGFloat
     @Environment(\.dockyardPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealSearch = false
@@ -302,17 +312,21 @@ private struct CompanionPanel: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, 16).padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .background {
+                DrawerScrollRestoration(offset: initialScrollOffset,
+                                        isPresented: companion.panelVisible && (attachedHeight == nil) == companion.panelDetached) {
+                    restoringScroll = false
+                }
+                .accessibilityHidden(true)
+            }
         }
+        .contentMargins(.vertical, 8, for: .scrollContent)
         .scrollPosition($scroll)
-        .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentOffset.y + $0.contentInsets.top) } action: { _, offset in
-            if !restoringScroll { state.scrollOffset = offset }
-        }
-        .task {
-            let savedOffset = state.scrollOffset
-            if savedOffset > 0 { scroll.scrollTo(y: savedOffset) }
-            await Task.yield()
-            restoringScroll = false
+        .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentOffset.y) } action: { _, offset in
+            if !restoringScroll, companion.panelVisible, (attachedHeight == nil) == companion.panelDetached {
+                state.scrollOffset = offset
+            }
         }
         .frame(maxHeight: .infinity)
     }

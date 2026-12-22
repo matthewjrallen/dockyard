@@ -299,3 +299,55 @@ enum CompanionDrawerKey {
 
     @objc private func reattach() { companion.reattachPanel() }
 }
+
+
+// SwiftUI's first layout can precede the detached window's content sizing.
+// Restore the saved position in the native clip view once its host is visible.
+struct DrawerScrollRestoration: NSViewRepresentable {
+    let offset: CGFloat
+    let isPresented: Bool
+    let restored: () -> Void
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+
+    func updateNSView(_ view: Anchor, context: Context) {
+        view.request = isPresented ? (offset, restored) : nil
+        view.restoreAfterLayout()
+    }
+
+    final class Anchor: NSView {
+        var request: (offset: CGFloat, restored: () -> Void)?
+        private var scheduled = false
+        private var didRestore = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            restoreAfterLayout()
+        }
+
+        override func layout() {
+            super.layout()
+            restoreAfterLayout()
+        }
+
+        func restoreAfterLayout() {
+            guard !scheduled, !didRestore, request != nil, window?.isVisible == true, enclosingScrollView != nil else { return }
+            scheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                scheduled = false
+                guard !didRestore, window?.isVisible == true, let request,
+                      let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+                let clip = scroll.contentView
+                guard clip.bounds.height > 0, document.bounds.height > 0 else { return }
+                didRestore = true
+                if request.offset > 0 {
+                    let limit = max(0, document.bounds.height - clip.bounds.height)
+                    clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(request.offset, limit)))
+                    scroll.reflectScrolledClipView(clip)
+                }
+                request.restored()
+            }
+        }
+    }
+}
