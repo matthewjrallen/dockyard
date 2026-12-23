@@ -235,10 +235,14 @@ if [[ "$mode" == prepare ]] || { [[ "$mode" == publish ]] && { ! $release_exists
     staged_signature=$(python3 scripts/appcast.py verify "$destination/appcast.xml" "$prior" "$version" "$build" \
         "$destination/$name.zip" "$prefix/$name.zip" "$requested_channel")
     [[ "$staged_signature" == "$(cat "$destination/$signature_asset")" ]] || die "The staged appcast does not match the archive signature."
-    publish_flags=(--prerelease --latest=false)
-    if [[ "$requested_channel" == stable ]]; then publish_flags=(--prerelease=false --latest); fi
+    prerelease=true
+    latest=false
+    if [[ "$requested_channel" == stable ]]; then
+        prerelease=false
+        latest=true
+    fi
     if ! $release_exists; then
-        gh release create "$tag" --repo "$repo" --verify-tag --draft "${publish_flags[@]}" \
+        gh release create "$tag" --repo "$repo" --verify-tag --draft "--prerelease=$prerelease" --latest=false \
             --title "Dockyard $version" --notes-file "$destination/$name.md"
     fi
     mkdir "$stage/draft-assets"
@@ -250,7 +254,7 @@ if [[ "$mode" == prepare ]] || { [[ "$mode" == publish ]] && { ! $release_exists
         gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$stage/draft-assets"
         cmp "$destination/$asset" "$stage/draft-assets/$asset"
     done
-    gh release edit "$tag" --repo "$repo" --draft=false "${publish_flags[@]}"
+    gh release edit "$tag" --repo "$repo" --draft=false "--prerelease=$prerelease" "--latest=$latest"
 fi
 
 # Query the actual status after publication or a GitHub UI edit.
