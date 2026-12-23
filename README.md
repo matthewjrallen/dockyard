@@ -42,6 +42,8 @@ Use **Quick Backup** for the saved destination, filename, compression and databa
 
 **Settings → Menu Bar** controls the status item format, project sorting, refresh intervals, notifications, global keyboard shortcut and launch at login. Choose Dock and Menu Bar, Menu Bar Only or Dock Only. The global shortcut starts unassigned. Time-based reminders and automatic shutdown start disabled. Timing begins when Dockyard observes a running project. Automatic shutdown requires a delivered warning and skips projects with open Dockyard terminal sessions or protected operations.
 
+In **Settings → General**, enable **Hide Dock icon when no windows are open** to keep Dockyard in the menu bar after closing the workspace, Settings and any detached drawer. The Dock icon returns when a standalone window opens. The setting applies in **Dock and Menu Bar** mode, and minimised windows count as open.
+
 ## Appearance and updates
 
 Use **Settings → Appearance** to choose a colour theme and Light, Dark or Match System. Dockyard looks for the configured WordPress Site Icon first, followed by an Apple Touch Icon or favicon in the active theme. It also discovers local site icons for other projects. Control individual project icons from the project context menu.

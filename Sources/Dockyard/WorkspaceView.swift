@@ -520,7 +520,8 @@ struct WindowTracking: NSViewRepresentable {
             guard let window else { return }
             window.setFrameAutosaveName("DockyardWorkspace")
             DispatchQueue.main.async { CompanionController.shared.attachWorkspace(window) }
-            for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didChangeOcclusionStateNotification,
+                         NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
                 changes.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.report() }
                 })
@@ -536,7 +537,12 @@ struct WindowTracking: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.report() }
         }
         private func report() {
-            onVisibility?(window?.occlusionState.contains(.visible) == true && window?.isMiniaturized == false && !NSApp.isHidden)
+            let visible = window?.occlusionState.contains(.visible) == true && window?.isMiniaturized == false && !NSApp.isHidden
+            if let window, visible || window.isKeyWindow, CompanionController.shared.workspaceWindow !== window {
+                // SwiftUI can reopen a closed Window with the same hosting view.
+                CompanionController.shared.attachWorkspace(window)
+            }
+            onVisibility?(visible)
         }
         deinit { changes.forEach(NotificationCenter.default.removeObserver) }
     }
