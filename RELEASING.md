@@ -12,20 +12,20 @@ Dockyard 1.2.1 and 1.3.0 were published as manual downloads. Their releases stay
 
 ## Publish from the release Mac
 
-1. Increase the marketing version and build in `Config/Release.xcconfig`, update the changelog, and run the checks in [BUILD.md](BUILD.md).
-2. Commit and push the update to `main`. Wait for GitHub’s Build Dockyard workflow to pass.
-3. Tag the verified commit and push the tag.
-4. From a clean checkout at that commit, authenticate GitHub CLI and run the signed publication script. It uses the original key in the macOS Keychain under the `dockyard` account.
+1. Start a `release/<version>` branch from the latest `origin/main`. Increase the marketing version and build in `Config/Release.xcconfig`, update the changelog, and run the checks in [BUILD.md](BUILD.md).
+2. Open a pull request to `main` with the release notes and verification results. Stage local artifacts for review. Wait for approval and merge, then check that Build Dockyard passes on the merged release commit.
+3. Tag only that verified commit and push the tag from a clean checkout of the release commit on `main`.
+4. Authenticate GitHub CLI and run the signed publication script. It uses the original key in the macOS Keychain under the `dockyard` account.
 
 ```sh
-git tag v1.3.2
-git push origin refs/tags/v1.3.2
-./scripts/release.sh 1.3.2 --publish
+git tag v1.3.3
+git push origin refs/tags/v1.3.3
+./scripts/release.sh 1.3.3 --publish
 ```
 
 The script verifies the original key, runs the core, Sparkle and terminal tests, and packages the universal build. It verifies the archive signature and draft assets, publishes the pre-release, verifies the public assets, signs the updated appcast and checks that Pages serves the same bytes. The release remains a pre-release until explicitly approved for promotion. Use a fresh version and build for changes to published binaries.
 
-Use `./scripts/release.sh 1.3.2 --build 7 --dry-run` to validate arguments. Omitting the action creates local signed staging assets in `dist/Dockyard-1.3.2`. Run `Tests/Integration/sparkle-appcast.sh` for a disposable feed with a temporary key. On the release Mac, `.deps/sparkle/bin/generate_keys --account dockyard -p` reads the existing public key for comparison with the pinned key. [Sparkle signing and publishing](https://sparkle-project.org/documentation/publishing/)
+Use `./scripts/release.sh 1.3.3 --build 8 --dry-run` to validate arguments. Omitting the action creates local signed staging assets in `dist/Dockyard-1.3.3`. Run `Tests/Integration/sparkle-appcast.sh` for a disposable feed with a temporary key. On the release Mac, `.deps/sparkle/bin/generate_keys --account dockyard -p` reads the existing public key for comparison with the pinned key. [Sparkle signing and publishing](https://sparkle-project.org/documentation/publishing/)
 
 ## GitHub Actions and Pages
 

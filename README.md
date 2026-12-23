@@ -5,7 +5,7 @@ Your local development, under control.
 
 Dockyard is a native SwiftUI workspace for existing DDEV projects on macOS 15 and later. It uses your local DDEV and Docker installations and the WP-CLI bundled in DDEV’s web container. Its built-in terminal uses libghostty’s PTY backend.
 
-Dockyard 1.3 adds a native menu bar companion. The Environment Manager works with existing DDEV projects. Review configuration edits, switch PHP, control Xdebug, reuse environment presets, open the database in an installed client, and run project diagnostics. [Environment Manager guide](ENVIRONMENT.md)
+Dockyard 1.3.3 adds a detachable menu bar drawer, a stacked-container icon and optional automatic Dock hiding. The Environment Manager works with existing DDEV projects. Review configuration edits, switch PHP, control Xdebug, reuse environment presets, open the database in an installed client, and run project diagnostics. [Environment Manager guide](ENVIRONMENT.md)
 
 ## Open Dockyard
 
@@ -32,6 +32,9 @@ The wizard can install a new WordPress site, reuse existing website files, or im
 
 ## Menu bar companion
 
+<a href="Tests/Verification/menu-bar-drawer.jpg"><img src="Tests/Verification/menu-bar-drawer.jpg" alt="Dockyard’s attached menu bar drawer in Tidal Light" width="320"></a>
+<a href="Tests/Verification/detached-drawer.jpg"><img src="Tests/Verification/detached-drawer.jpg" alt="The detached Dockyard companion in Amethyst Dark" width="410"></a>
+
 Click the Dockyard mark and running count in the menu bar to open the companion. Search and sort projects, collapse a section, or expand a project for its quick actions. The project menu also opens exports, logs, Finder and the integrated terminal. **Docker Resources** expands to show aggregate usage and a link to the workspace dashboard.
 
 Use **Detach Drawer** to move the companion to a resizable window. **Reattach to Menu Bar** returns it to the menu bar. Closing the detached window returns the companion to its attached mode. Dockyard restores the detached frame and keeps your search, expanded projects and scroll position as you switch between presentations.
@@ -51,6 +54,8 @@ Use **Settings → Appearance** to choose a colour theme and Light, Dark or Matc
 Use **Settings → Updates → Update Channel** to opt into Pre-release. Stable is the default. Starting with 1.3.1, Dockyard offers signed Sparkle updates in the Pre-release channel. GitHub Releases also provides a DMG for manual installation. [GitHub Releases](https://github.com/matthewjrallen/dockyard/releases) · [Release process](RELEASING.md)
 
 ## Database behaviour
+
+[Search & Replace layout at the default and smallest workspace sizes](Tests/Verification/search-replace-dialog.jpg)
 
 Imports require confirmation. Dockyard verifies the local DDEV project and database container. When the pre-import backup option is enabled, a backup failure cancels the import. A failed DDEV import can leave the target partially imported. Keep the backup until the restored site has been verified and import trusted SQL dumps only.
 
