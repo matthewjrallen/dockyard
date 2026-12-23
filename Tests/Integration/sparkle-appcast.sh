@@ -62,6 +62,7 @@ rm "$stage/feed/Dockyard-1.0.1.zip" "$stage/feed/Dockyard-1.0.1.md"
 make_update 1.0.2 3 --channel beta
 python3 scripts/appcast.py verify "$stage/feed/appcast.xml" "$stage/mixed.xml" 1.0.2 3 "$stage/feed/Dockyard-1.0.2.zip" \
     "https://updates.example.invalid/v1.0.2/Dockyard-1.0.2.zip" beta >/dev/null
+cp "$stage/feed/appcast.xml" "$stage/final-mixed.xml"
 cat > "$stage/statuses" <<'JSON'
 {"tag_name":"v1.0.0","draft":false,"prerelease":false}
 {"tag_name":"v1.0.1","draft":false,"prerelease":true}
@@ -71,7 +72,16 @@ python3 scripts/appcast.py reconcile "$stage/feed/appcast.xml" "$stage/statuses"
 .deps/sparkle/bin/sign_update --ed-key-file "$stage/test-key" "$stage/promoted.xml"
 .deps/sparkle/bin/sign_update --ed-key-file "$stage/test-key" --verify "$stage/promoted.xml"
 
-echo "Sparkle signing, retained entries, beta appcast metadata, promotion and tampering checks passed."
+cp "$stage/promoted.xml" "$stage/feed/appcast.xml"
+rm "$stage/feed/Dockyard-1.0.2.zip" "$stage/feed/Dockyard-1.0.2.md"
+make_update 1.0.3 4
+python3 scripts/appcast.py verify "$stage/feed/appcast.xml" "$stage/promoted.xml" 1.0.3 4 "$stage/feed/Dockyard-1.0.3.zip" \
+    "https://updates.example.invalid/v1.0.3/Dockyard-1.0.3.zip" stable >/dev/null
+cp "$stage/feed/appcast.xml" "$stage/direct-stable.xml"
+rm "$stage/feed/Dockyard-1.0.3.zip" "$stage/feed/Dockyard-1.0.3.md"
+make_update 1.0.4 5 --channel beta
+
+echo "Sparkle signing, retained entries, direct stable and beta appcast metadata, promotion and tampering checks passed."
 
 
 # Exercise Sparkle's real channel selection over a loopback feed. The probing
@@ -81,7 +91,9 @@ ln -s "$PWD/.deps/sparkle/Sparkle.framework" "$stage/Probe.app/Contents/Framewor
 xcrun swiftc -module-cache-path "$PWD/.build/sparkle-tests/ModuleCache" -parse-as-library -F "$PWD/.deps/sparkle" \
     -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     Tests/Integration/SparkleChannels.swift -o "$stage/Probe.app/Contents/MacOS/Probe"
-cp "$stage/feed/appcast.xml" "$stage/http/mixed.xml"
+cp "$stage/final-mixed.xml" "$stage/http/mixed.xml"
+cp "$stage/feed/appcast.xml" "$stage/http/future-beta.xml"
+cp "$stage/direct-stable.xml" "$stage/http/direct-stable.xml"
 cp "$stage/promoted.xml" "$stage/http/promoted.xml"
 cp "$stage/tampered.xml" "$stage/http/tampered.xml"
 python3 - "$stage/http" "$stage/port" <<'PYTHON' &
@@ -133,5 +145,9 @@ probe 0 mixed stable 1 3
 probe 1 mixed beta 3 none
 probe 2 mixed beta 3
 probe 2 promoted stable 3
+probe 3 direct-stable stable 4
+probe 3 direct-stable beta 4
+probe 3 future-beta stable 4
+probe 3 future-beta beta 5
 probe 2 tampered beta error
 echo "Sparkle selected candidates for both channels, excluded older builds, switched channels, accepted promotion and rejected a tampered feed."

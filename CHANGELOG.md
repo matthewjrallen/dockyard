@@ -2,11 +2,11 @@
 
 ## 1.3.3
 
-- Optionally hide the Dock icon when the last standalone window closes and reopen Dockyard from the menu bar. ([#52](https://github.com/matthewjrallen/dockyard/issues/52))
-- Replace the Dockyard crane with a stacked-container icon and a matching menu bar mark. ([#54](https://github.com/matthewjrallen/dockyard/issues/54))
-- Refine the menu bar companion with a detachable drawer, larger project cards, collapsible sections and a shared action toolbar.
-- Choose a code editor and database client in External Applications settings for the workspace and menu bar companion.
-- Fix clipping in the WordPress Search & Replace dialog, including when opened from a database backup, and keep its actions visible while the form scrolls. ([#51](https://github.com/matthewjrallen/dockyard/issues/51))
+Dockyard’s first stable public release is available on both Sparkle update channels.
+
+- **WordPress Search & Replace.** The database backup dialog now fits smaller workspace windows. The form scrolls while its actions stay visible. ([#51](https://github.com/matthewjrallen/dockyard/issues/51))
+- **Icon and menu bar companion.** A stacked-container icon pairs with a refreshed menu bar mark. Detach the drawer into a resizable window and reattach it with your place preserved. The drawer also has larger project cards, collapsible sections and a shared action toolbar. Set your preferred editor and database client in External Applications. ([#54](https://github.com/matthewjrallen/dockyard/issues/54))
+- **Automatic Dock visibility.** In Dock and Menu Bar mode, you can hide the Dock icon when the last standalone window closes. Opening the workspace, Settings or the detached drawer brings it back. Minimised windows count as open. ([#52](https://github.com/matthewjrallen/dockyard/issues/52))
 
 ## 1.3.2
 

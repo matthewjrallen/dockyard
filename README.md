@@ -1,5 +1,7 @@
 # Dockyard
 
+<img src="Resources/Dockyard-Icon.png" alt="Dockyard stacked-container application icon" width="96">
+
 **DDEV for macOS**
 Your local development, under control.
 
@@ -10,7 +12,7 @@ Dockyard 1.3.3 adds a detachable menu bar drawer, a stacked-container icon and o
 ## Open Dockyard
 
 1. Install and start a supported [Docker provider](https://docs.ddev.com/en/stable/users/install/docker-installation/), then [install DDEV](https://docs.ddev.com/en/stable/users/install/ddev-installation/).
-2. Open the Dockyard DMG and drag Dockyard to Applications. For a source build, follow [BUILD.md](BUILD.md).
+2. Download the DMG from the [latest stable Dockyard release](https://github.com/matthewjrallen/dockyard/releases/latest), open it and drag Dockyard to Applications. For a source build, follow [BUILD.md](BUILD.md).
 3. Open Dockyard. Use **File → Open DDEV Project** to open an existing configured folder or **Settings → Integrations** to choose executable paths.
 
 ## Create a DDEV project
@@ -51,7 +53,7 @@ In **Settings → General**, enable **Hide Dock icon when no windows are open** 
 
 Use **Settings → Appearance** to choose a colour theme and Light, Dark or Match System. Dockyard looks for the configured WordPress Site Icon first, followed by an Apple Touch Icon or favicon in the active theme. It also discovers local site icons for other projects. Control individual project icons from the project context menu.
 
-Use **Settings → Updates → Update Channel** to opt into Pre-release. Stable is the default. Starting with 1.3.1, Dockyard offers signed Sparkle updates in the Pre-release channel. GitHub Releases also provides a DMG for manual installation. [GitHub Releases](https://github.com/matthewjrallen/dockyard/releases) · [Release process](RELEASING.md)
+Dockyard receives signed updates through Sparkle. **Stable** is the default in **Settings → Updates → Update Channel**. Select **Pre-release** to also receive preview builds. [Latest stable release](https://github.com/matthewjrallen/dockyard/releases/latest) · [Release process](RELEASING.md)
 
 ## Database behaviour
 

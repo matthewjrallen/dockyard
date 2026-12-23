@@ -1,6 +1,6 @@
 # Release Dockyard
 
-Every new Dockyard release ships as a GitHub pre-release and a signed Sparkle Pre-release update. GitHub also provides a universal DMG for manual installation. Dockyard uses ad hoc macOS code signing and authenticates the ZIP and appcast with its existing Sparkle EdDSA key.
+Dockyard publishes GitHub pre-releases and signed Sparkle beta updates by default. Publishing or promoting a stable release requires Matthew’s explicit approval. GitHub also provides a universal DMG for manual installation. Dockyard uses ad hoc macOS code signing and authenticates the ZIP and appcast with its existing Sparkle EdDSA key.
 
 ## Update channels
 
@@ -24,6 +24,8 @@ git push origin refs/tags/v1.3.3
 ```
 
 The script verifies the original key, runs the core, Sparkle and terminal tests, and packages the universal build. It verifies the archive signature and draft assets, publishes the pre-release, verifies the public assets, signs the updated appcast and checks that Pages serves the same bytes. The release remains a pre-release until explicitly approved for promotion. Use a fresh version and build for changes to published binaries.
+
+For a new release with explicit stable approval, use `./scripts/release.sh VERSION --publish --stable` after the same PR and CI gates. It publishes a normal GitHub release, marks it as latest and signs a Sparkle entry without a channel. Use `--stable` when preparing local signed assets and when retrying an interrupted direct stable publication.
 
 Use `./scripts/release.sh 1.3.3 --build 8 --dry-run` to validate arguments. Omitting the action creates local signed staging assets in `dist/Dockyard-1.3.3`. Run `Tests/Integration/sparkle-appcast.sh` for a disposable feed with a temporary key. On the release Mac, `.deps/sparkle/bin/generate_keys --account dockyard -p` reads the existing public key for comparison with the pinned key. [Sparkle signing and publishing](https://sparkle-project.org/documentation/publishing/)
 

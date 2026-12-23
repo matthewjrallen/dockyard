@@ -28,6 +28,6 @@ Native SwiftUI DDEV workspace manager and menu bar companion for macOS 15+, usin
 
 ## Dockyard release policy
 
-- Every completed, validated version update is intended to ship as a GitHub pre-release and signed Sparkle Pre-release update after the PR gate. Update Config/Release.xcconfig and changelog. Verify Build Dockyard CI on the merged commit; tag only that commit.
+- Completed, validated version updates ship as GitHub pre-releases and signed Sparkle Pre-release updates by default after the PR gate. Direct stable publication requires explicit approval and the documented stable publication workflow. Update Config/Release.xcconfig and changelog. Verify Build Dockyard CI on the merged commit; tag only that commit.
 - Follow RELEASING.md for `./scripts/release.sh VERSION --publish` from the release Mac or protected production workflow. Preserve ad hoc signing, universal DMG, ZIP, checksums and EdDSA signature, original dockyard Keychain key and https://matthewallen.me/dockyard/appcast.xml (gh-pages).
 - The pre-release Sparkle channel is beta; stable entries have no channel element. Stable promotion requires explicit approval and the documented promotion workflow. Report release blockers rather than bypassing checks.
