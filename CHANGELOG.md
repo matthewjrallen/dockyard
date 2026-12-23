@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Optionally hide the Dock icon when the last standalone window closes and reopen Dockyard from the menu bar.
 - Replace the Dockyard crane with a stacked-container icon and a matching menu bar mark.
 - Refine the menu bar companion with a detachable drawer, larger project cards, collapsible sections and a shared action toolbar.
 - Choose a code editor and database client in External Applications settings for the workspace and menu bar companion.

@@ -29,9 +29,10 @@ import SwiftUI
     private(set) var focusRequest = 0
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
+    private var settingsOpen = false
     private(set) weak var workspaceWindow: NSWindow?
     private var started = false
-    private var pendingWorkspace = false
+    private var pendingWorkspace: UUID?
     private var pendingSearch = false
     private var pendingPanelSearch = false
     private var lastStatus: StatusAppearance?
@@ -45,6 +46,12 @@ import SwiftUI
     private(set) var loginStatus = SMAppService.mainApp.status
     private(set) var loginProblem: String?
     private(set) var changingLogin = false
+    var hidesDockWithoutWindows = UserDefaults.standard.bool(forKey: "hideDockWithoutWindows") {
+        didSet {
+            UserDefaults.standard.set(hidesDockWithoutWindows, forKey: "hideDockWithoutWindows")
+            if started { updateActivationPolicy() }
+        }
+    }
     var preferences = CompanionPreferences.stored(in: .standard) {
         didSet {
             guard preferences != oldValue else { return }
@@ -82,11 +89,14 @@ import SwiftUI
     func start(loginLaunch: Bool) {
         guard !started else { return }
         started = true
-        applyVisibility()
+        NotificationCenter.default.addObserver(self, selector: #selector(standaloneWindowWillClose(_:)),
+                                               name: NSWindow.willCloseNotification, object: nil)
+        let opensWorkspace = preferences.shouldOpenWindow(loginLaunch: loginLaunch)
+        applyVisibility(updatePolicy: !opensWorkspace)
         registerShortcut()
         notifications.start()
         monitor.start()
-        if preferences.shouldOpenWindow(loginLaunch: loginLaunch) { openWorkspace(activates: !NSApp.isHidden) }
+        if opensWorkspace { openWorkspace(activates: !NSApp.isHidden) }
     }
 
     func applicationActivated() {
@@ -149,7 +159,7 @@ import SwiftUI
         return pendingPanelSearch
     }
 
-    private func applyVisibility() {
+    private func applyVisibility(updatePolicy: Bool = true) {
         if preferences.visibility.hasMenuBar, statusItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             item.button?.target = self
@@ -160,18 +170,35 @@ import SwiftUI
             updateStatusItem()
         } else if !preferences.visibility.hasMenuBar, let statusItem {
             // Make the Dock available before removing the menu bar entry.
-            NSApp.setActivationPolicy(.regular)
+            setActivationPolicy(.regular)
             dismissPanel()
             drawer.closeDetached()
             NSStatusBar.system.removeStatusItem(statusItem)
             self.statusItem = nil
         }
-        updateActivationPolicy()
+        if updatePolicy { updateActivationPolicy() }
     }
 
     private func updateActivationPolicy() {
-        NSApp.setActivationPolicy(preferences.visibility == .menuBar && statusItem?.button != nil && !panelDetached
-                                  ? .accessory : .regular)
+        let showsDock = preferences.visibility.showsDock(
+            statusItemAvailable: statusItem?.button != nil,
+            hidesDockWithoutWindows: hidesDockWithoutWindows,
+            standaloneWindowOpen: workspaceWindow != nil || pendingWorkspace != nil || settingsOpen || panelDetached,
+            drawerDetached: panelDetached
+        )
+        setActivationPolicy(showsDock ? .regular : .accessory)
+    }
+
+    private func setActivationPolicy(_ policy: NSApplication.ActivationPolicy) {
+        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+    }
+
+    @objc private func standaloneWindowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if window === workspaceWindow { workspaceWindow = nil }
+        else if window === settingsWindow { settingsOpen = false }
+        else { return } // The drawer tracks its detached window through its own delegate.
+        updateActivationPolicy()
     }
 
     func updateStatusItem() {
@@ -266,30 +293,38 @@ import SwiftUI
 
     func attachWorkspace(_ window: NSWindow) {
         workspaceWindow = window
-        pendingWorkspace = false
+        pendingWorkspace = nil
+        if started { updateActivationPolicy() }
         if pendingSearch { requestWorkspaceSearch() }
     }
 
     func openWorkspace(search: Bool = false, activates: Bool = true) {
         dismissPanel()
         pendingSearch = pendingSearch || search
-        if activates { NSApp.activate() }
-        if let window = workspaceWindow, window.isVisible || window.isMiniaturized {
+        if let window = workspaceWindow {
+            if activates { NSApp.activate() }
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
             if pendingSearch { requestWorkspaceSearch() }
             return
         }
-        guard !pendingWorkspace else { return }
-        pendingWorkspace = true
+        guard pendingWorkspace == nil else { return }
+        let request = UUID()
+        pendingWorkspace = request
+        updateActivationPolicy()
+        if activates { NSApp.activate() }
         Task {
             do {
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.activates = activates
                 _ = try await NSWorkspace.shared.open([Self.workspaceURL], withApplicationAt: Bundle.main.bundleURL, configuration: configuration)
+                try? await Task.sleep(for: .seconds(1))
             } catch { model.show(error) }
-            try? await Task.sleep(for: .seconds(1))
-            pendingWorkspace = false
+            // A later request can begin after the workspace attaches and closes.
+            if pendingWorkspace == request {
+                pendingWorkspace = nil
+                updateActivationPolicy()
+            }
         }
     }
 
@@ -300,6 +335,8 @@ import SwiftUI
 
     func openSettings(_ destination: SettingsDestination? = .menuBar) {
         dismissPanel()
+        settingsOpen = true
+        updateActivationPolicy()
         NSApp.activate()
         if let destination {
             settingsDestination = destination

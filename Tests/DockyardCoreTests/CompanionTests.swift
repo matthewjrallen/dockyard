@@ -206,3 +206,22 @@ func disposableCompanionLifecycleAndBackups() async throws {
     #expect(try Data(contentsOf: second) == bytes)
     #expect(try await cli.verify(fixture, endpoint: endpoint).status == .stopped)
 }
+
+@Test func dockVisibilityHonoursStandaloneWindowsAndExplicitModes() {
+    typealias Visibility = CompanionPreferences.Visibility
+    func showsDock(_ mode: Visibility, enabled: Bool = true, open: Bool = false,
+                   detached: Bool = false, statusItem: Bool = true) -> Bool {
+        mode.showsDock(statusItemAvailable: statusItem, hidesDockWithoutWindows: enabled,
+                       standaloneWindowOpen: open || detached, drawerDetached: detached)
+    }
+
+    #expect(showsDock(.both, enabled: false))
+    #expect(!showsDock(.both))
+    #expect(showsDock(.both, open: true))
+    #expect(showsDock(.both, detached: true))
+    #expect(showsDock(.dock))
+    #expect(!showsDock(.menuBar, open: true))
+    #expect(showsDock(.menuBar, detached: true))
+    #expect(showsDock(.both, statusItem: false))
+    #expect(showsDock(.menuBar, statusItem: false))
+}

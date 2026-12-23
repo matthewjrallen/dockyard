@@ -5,6 +5,16 @@ public struct CompanionPreferences: Codable, Equatable, Sendable {
         case both = "Dock and Menu Bar", menuBar = "Menu Bar Only", dock = "Dock Only"
         public var id: Self { self }
         public var hasMenuBar: Bool { self != .dock }
+
+        public func showsDock(statusItemAvailable: Bool, hidesDockWithoutWindows: Bool,
+                              standaloneWindowOpen: Bool, drawerDetached: Bool) -> Bool {
+            guard statusItemAvailable else { return true }
+            switch self {
+            case .dock: return true
+            case .menuBar: return drawerDetached
+            case .both: return !hidesDockWithoutWindows || standaloneWindowOpen
+            }
+        }
     }
 
     public enum Display: String, Codable, CaseIterable, Identifiable, Sendable {

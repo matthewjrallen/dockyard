@@ -284,13 +284,20 @@ struct SettingsView: View {
     }
 
     private var general: some View {
-        Form {
+        @Bindable var companion = companion
+        return Form {
             Section {
                 Picker("Project sorting", selection: $sorting) { ForEach(ProjectSort.allCases) { Text($0.rawValue).tag($0) } }
                 Stepper("Refresh projects every \(projectRefresh) seconds", value: $projectRefresh, in: 5...120, step: 5)
                 Toggle("Remember last selected project", isOn: $remember)
                 Toggle("Show stopped projects", isOn: $showStopped)
                 Toggle("Confirm before stopping all projects", isOn: $confirmStop)
+            }
+            Section {
+                Toggle("Hide Dock icon when no windows are open", isOn: $companion.hidesDockWithoutWindows)
+                    .disabled(companion.preferences.visibility != .both)
+                Text("Dockyard continues running in the menu bar. This setting applies in Dock and Menu Bar mode.")
+                    .foregroundStyle(.secondary)
             }
         }.formStyle(.grouped)
     }
