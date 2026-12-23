@@ -108,12 +108,14 @@ import SwiftUI
             _ = model.workspaceOpen
             _ = model.selection
             _ = model.activity
+            _ = model.statusOverrides
             _ = model.busy
             _ = model.openingWebsites
             _ = model.notice
             _ = model.resources.snapshot
             _ = companion.preferences
             _ = companion.panelVisible
+            _ = companion.drawerState.resourcesExpanded
             _ = TerminalSessions.shared.sessions
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -171,7 +173,7 @@ import SwiftUI
 
     private var resourceInterval: Int? {
         let preferences = companion.preferences
-        let panel = companion.panelVisible && (preferences.showResources || preferences.showProjectUsage)
+        let panel = companion.panelVisible && ((preferences.showResources && companion.drawerState.resourcesExpanded) || preferences.showProjectUsage)
         return CompanionMetrics.interval(for: [
             dashboardSampling ? UserDefaults.standard.object(forKey: "resourceRefresh") as? Int ?? 5 : nil,
             panel && (preferences.showCPU || preferences.showMemory || preferences.showProjectUsage) ? preferences.visibleSeconds : nil,

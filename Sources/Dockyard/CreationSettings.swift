@@ -32,7 +32,7 @@ enum CreationPreferences {
     }
 
     static func backupLocation(_ project: Project) -> URL {
-        URL.applicationSupportDirectory.appending(path: "Dockyard/Project Backups/" + project.name)
+        DockyardStorage.applicationSupport.appending(path: "Project Backups", directoryHint: .isDirectory).appending(path: project.name)
     }
 }
 

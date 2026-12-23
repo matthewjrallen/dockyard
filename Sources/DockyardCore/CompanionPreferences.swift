@@ -89,7 +89,7 @@ public struct CompanionPreferences: Codable, Equatable, Sendable {
     public var showFilters = false
     public var sort = Sort.name
     public var compact = false
-    public var actions: Set<Action> = [.website, .editor, .stop, .backup]
+    public var actions: Set<Action> = [.website, .editor, .stop, .backup, .database]
     public var showResources = true
     public var showCPU = true
     public var showMemory = true

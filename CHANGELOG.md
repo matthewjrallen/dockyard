@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Replace the Dockyard crane with a stacked-container icon and a matching menu bar mark.
+- Refine the menu bar companion with a detachable drawer, larger project cards, collapsible sections and a shared action toolbar.
+- Choose a code editor and database client in External Applications settings for the workspace and menu bar companion.
 - Fix clipping in the WordPress Search & Replace dialog, including when opened from a database backup, and keep its actions visible while the form scrolls.
 
 ## 1.3.2

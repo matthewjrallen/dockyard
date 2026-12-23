@@ -41,7 +41,6 @@ struct Dependencies {
     var context = ""
     var dockerAddress = ""
     var engine = false
-    var editor = false
     var reason = ""
     var ready: Bool { ddev != nil && docker != nil && engine }
 }
@@ -55,9 +54,11 @@ struct Notice: Identifiable {
 }
 
 enum WorkflowSheet: Identifiable {
+    case databaseConnection(Project, DatabaseApplication, LocalDatabaseConnection)
     case databaseMigration(Project), export(Project), importDump(Project, URL?), backupAll, replace(Project), replaceBackup(Project, Backup), newProject, migration(Project, String)
     var id: String {
         switch self {
+        case .databaseConnection(let project, _, _): "databaseConnection" + project.id
         case .databaseMigration(let project): "databaseMigration" + project.id
         case .export(let project): "export" + project.id
         case .importDump(let project, _): "import" + project.id
@@ -116,11 +117,13 @@ enum WorkflowSheet: Identifiable {
     var workspaceOpen = false
     let resources = SharedDockerResources()
     var lastProjectRefresh: Date?
+    private(set) var lastProjectCheck: Date?
     var wordpressProjects = Set<String>()
     private var mutationRevision = 0
     private var selectedOnce = false
     private var enriched: [String: Project] = [:]
     private var loadingCompanionDetails = Set<String>()
+    let externalApplications = ExternalApplications()
     let icons: WorkspaceIcons
     private let runner: any CommandRunning
     let coordinator = CriticalOperations.shared
@@ -128,7 +131,7 @@ enum WorkflowSheet: Identifiable {
 
     init(runner: any CommandRunning = ProcessRunner()) {
         self.runner = runner
-        let support = URL.applicationSupportDirectory.appending(path: "Dockyard", directoryHint: .isDirectory)
+        let support = DockyardStorage.applicationSupport
         icons = WorkspaceIcons(directory: support.appending(path: "Project Icons"))
         log = ActivityLog(location: support.appending(path: "Activity.json"))
     }
@@ -168,7 +171,6 @@ enum WorkflowSheet: Identifiable {
         var discovered = Dependencies()
         discovered.ddev = Executables.find("ddev", override: settings.string(forKey: "ddevExecutable") ?? "")
         discovered.docker = Executables.find("docker", override: settings.string(forKey: "dockerExecutable") ?? "")
-        discovered.editor = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") != nil
         var local: LocalDockerEndpoint?
         if let executable = discovered.docker {
             let docker = Docker(executable: executable, runner: runner)
@@ -207,7 +209,13 @@ enum WorkflowSheet: Identifiable {
         guard !refreshing, !coordinator.active else { return }
         refreshing = true
         let revision = mutationRevision
-        defer { refreshing = false; hasLoaded = true; lastProjectRefresh = .now }
+        defer {
+            refreshing = false
+            hasLoaded = true
+            let checked = Date.now
+            lastProjectRefresh = checked
+            lastProjectCheck = checked
+        }
         await resources.waitForSample()
         guard !Task.isCancelled, !coordinator.active else { return }
         if redetect || !dependencies.ready { await detect() }
@@ -302,9 +310,13 @@ enum WorkflowSheet: Identifiable {
         _ = try? await details(project)
     }
 
-    func openInVSCode(_ project: Project) async {
+    func openInEditor(_ project: Project, useLegacyEditor: Bool = false) async {
         markAccessed(project.id)
-        do { try await ProjectQuickActions.openInEditor(project, open: Desktop.visualStudioCode) }
+        do {
+            try await ProjectQuickActions.openInEditor(project) { url in
+                try await externalApplications.openEditor(url, useLegacyEditor: useLegacyEditor)
+            }
+        }
         catch { show(error) }
     }
 

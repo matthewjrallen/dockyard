@@ -178,7 +178,8 @@ struct SettingsView: View {
     }
 
     private enum SectionPage: String, CaseIterable, Identifiable {
-        case general = "General", appearance = "Appearance", integrations = "Integrations", creation = "Project Creation"
+        case general = "General", appearance = "Appearance", integrations = "Integrations", externalApplications = "External Applications"
+        case creation = "Project Creation"
         case environment = "Environment", database = "Database", terminal = "Terminal", resources = "Resources"
         case menuBar = "Menu Bar", updates = "Updates", about = "About"
 
@@ -186,6 +187,7 @@ struct SettingsView: View {
             switch destination {
             case .menuBar: self = .menuBar
             case .integrations: self = .integrations
+            case .externalApplications: self = .externalApplications
             case nil: self = .general
             }
         }
@@ -196,6 +198,7 @@ struct SettingsView: View {
             case .general: "gearshape"
             case .appearance: "paintpalette"
             case .integrations: "puzzlepiece.extension"
+            case .externalApplications: "app.badge"
             case .creation: "folder.badge.plus"
             case .environment: "slider.horizontal.3"
             case .database: "cylinder"
@@ -215,7 +218,6 @@ struct SettingsView: View {
     @AppStorage("ddevExecutable") private var ddev = ""
     @AppStorage("dockerExecutable") private var docker = ""
     @AppStorage("browser") private var browser = ""
-    @AppStorage("editor") private var editor = ""
     @AppStorage("terminal") private var terminal = ""
     @AppStorage("backupDirectory") private var backupDirectory = ""
     @AppStorage("exportFormat") private var exportFormat = SQLFormat.gzip
@@ -243,7 +245,7 @@ struct SettingsView: View {
             .listStyle(.sidebar)
             .scrollContentBackground(palette.native ? .automatic : .hidden)
             .padding(.top, 10)
-            .frame(width: 181)
+            .frame(width: 202)
             .background { if !palette.native { palette.sidebar } }
             Divider()
             VStack(alignment: .leading, spacing: 0) {
@@ -269,6 +271,7 @@ struct SettingsView: View {
         case .general: general
         case .appearance: AppearanceSettings()
         case .integrations: integrations
+        case .externalApplications: ExternalApplicationsSettings(applications: model.externalApplications)
         case .creation: CreationSettings()
         case .environment: EnvironmentSettings()
         case .database: database
@@ -302,9 +305,7 @@ struct SettingsView: View {
                 Button("Detect Dependencies") { Task { await model.refresh(redetect: true, report: true) } }.disabled(model.refreshing)
             }
             Section("Applications") {
-                DatabaseApplicationSetting()
                 location("Browser", path: $browser, fallback: "System default", app: true)
-                location("Code editor", path: $editor, fallback: "Visual Studio Code", app: true)
                 location("Terminal", path: $terminal, fallback: "Terminal", app: true)
             }
         }.formStyle(.grouped)
