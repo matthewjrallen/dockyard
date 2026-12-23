@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 usage() {
-    echo "Usage: scripts/release.sh VERSION [--build NUMBER] [--notes FILE] [--dry-run | --publish | --promote | --sync]"
+    echo "Usage: scripts/release.sh VERSION [--build NUMBER] [--notes FILE] [--stable] [--dry-run | --publish | --promote | --sync]"
 }
 die() { echo "$*" >&2; exit 1; }
 version=${1:-}
@@ -12,10 +12,13 @@ shift
 build=${DOCKYARD_BUILD:-}
 notes=
 mode=prepare
+requested_channel=beta
+packaged_as_prerelease=1
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --build) [[ $# -ge 2 ]] || die "--build requires a number."; build=$2; shift ;;
         --notes) [[ $# -ge 2 ]] || die "--notes requires a file."; notes=$2; shift ;;
+        --stable) requested_channel=stable; packaged_as_prerelease=0 ;;
         --dry-run|--publish|--promote|--sync)
             [[ "$mode" == prepare ]] || die "Choose one release action."
             mode=${1#--}
@@ -24,6 +27,9 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+if [[ "$requested_channel" == stable && ( "$mode" == promote || "$mode" == sync ) ]]; then
+    die "Use --stable only when preparing or publishing a release."
+fi
 committed_version=$(awk '$1 == "MARKETING_VERSION" {print $3}' Config/Release.xcconfig)
 committed_build=$(awk '$1 == "CURRENT_PROJECT_VERSION" {print $3}' Config/Release.xcconfig)
 if [[ "$mode" != promote && "$mode" != sync ]]; then
@@ -36,7 +42,7 @@ tag="v$version"
 name="Dockyard-$version"
 destination="$PWD/dist/$name"
 if [[ "$mode" == dry-run ]]; then
-    printf 'Would test and package Dockyard %s (%s) and verify the signed Pre-release appcast. No remote changes.\n' "$version" "$build"
+    printf 'Would test and package Dockyard %s (%s) and verify the signed %s appcast. No remote changes.\n' "$version" "$build" "$requested_channel"
     exit 0
 fi
 
@@ -133,6 +139,12 @@ if [[ "$mode" != prepare ]]; then
     if [[ -n "$release_row" ]]; then
         release_exists=true
         release_draft=$(jq -r .draft <<< "$release_row")
+        if [[ "$mode" == publish ]] && ! $release_draft && ! $has_entry; then
+            expected_prerelease=false
+            if [[ "$requested_channel" == beta ]]; then expected_prerelease=true; fi
+            [[ "$(jq -r .prerelease <<< "$release_row")" == "$expected_prerelease" ]] ||
+                die "Resume publication with the original release channel."
+        fi
     fi
     if ! $has_entry; then
         python3 scripts/appcast.py guard-releases "$stage/releases.ndjson" "$tag" "$prior"
@@ -156,9 +168,15 @@ verify_production_bundle() {
        "$(plutil -extract CFBundleVersion raw "$plist")" == "$build" &&
        "$(plutil -extract CFBundleIdentifier raw "$plist")" == "$(plutil -extract CFBundleIdentifier raw Config/Info.plist)" &&
        "$(plutil -extract SUPublicEDKey raw "$plist")" == "$public" &&
-       "$(plutil -extract SUFeedURL raw "$plist")" == "$feed" &&
-       "$(plutil -extract DockyardPackagedAsPrerelease raw "$plist")" == true ]] ||
+       "$(plutil -extract SUFeedURL raw "$plist")" == "$feed" ]] ||
         die "The staged app does not match the release tag or production Sparkle configuration."
+    local prerelease
+    prerelease=$(plutil -extract DockyardPackagedAsPrerelease raw "$plist" 2>/dev/null || true)
+    if [[ "$packaged_as_prerelease" == 1 ]]; then
+        [[ "$prerelease" == true ]] || die "The staged app is missing its pre-release metadata."
+    else
+        [[ "$prerelease" != true ]] || die "Build a stable app before publishing a stable release."
+    fi
     codesign --verify --deep --strict "$app"
     hdiutil verify "$path/$name.dmg"
     xcrun lipo "$app/Contents/MacOS/Dockyard" -verify_arch arm64
@@ -196,13 +214,13 @@ if [[ "$mode" == prepare ]] || { [[ "$mode" == publish ]] && { ! $release_exists
         [[ -s "$stage/$name.md" ]] || die "Add a changelog section for $version or pass --notes FILE."
         scripts/test.sh
         scripts/test-release.sh
-        export DOCKYARD_PACKAGED_AS_PRERELEASE=1 DOCKYARD_SOURCE_COMMIT="$sha"
+        export DOCKYARD_PACKAGED_AS_PRERELEASE="$packaged_as_prerelease" DOCKYARD_SOURCE_COMMIT="$sha"
         export DOCKYARD_VERSION="$version" DOCKYARD_BUILD="$build" DOCKYARD_GITHUB_REPO="$repo" DOCKYARD_FEED_URL="$feed" DOCKYARD_PUBLIC_KEY="$public"
         scripts/build.sh universal
         Tests/Integration/sparkle-appcast.sh
         Tests/Integration/terminal-smoke.sh
         scripts/package.sh .build/dockyard/Dockyard.app "$stage"
-        signature=$(generate_appcast "$stage" beta)
+        signature=$(generate_appcast "$stage" "$requested_channel")
         printf '%s\n' "$signature" > "$stage/$signature_asset"
         verify_assets "$stage" "$signature"
         if [[ "$mode" == publish ]]; then verify_production_bundle "$stage"; fi
@@ -213,8 +231,18 @@ if [[ "$mode" == prepare ]] || { [[ "$mode" == publish ]] && { ! $release_exists
     [[ "$mode" == publish ]] || { echo "$destination"; exit 0; }
     verify_assets "$destination" "$(cat "$destination/$signature_asset")"
     verify_production_bundle "$destination"
+    sparkle sign_update --verify "$destination/appcast.xml"
+    staged_signature=$(python3 scripts/appcast.py verify "$destination/appcast.xml" "$prior" "$version" "$build" \
+        "$destination/$name.zip" "$prefix/$name.zip" "$requested_channel")
+    [[ "$staged_signature" == "$(cat "$destination/$signature_asset")" ]] || die "The staged appcast does not match the archive signature."
+    prerelease=true
+    latest=false
+    if [[ "$requested_channel" == stable ]]; then
+        prerelease=false
+        latest=true
+    fi
     if ! $release_exists; then
-        gh release create "$tag" --repo "$repo" --verify-tag --draft --prerelease --latest=false \
+        gh release create "$tag" --repo "$repo" --verify-tag --draft "--prerelease=$prerelease" --latest=false \
             --title "Dockyard $version" --notes-file "$destination/$name.md"
     fi
     mkdir "$stage/draft-assets"
@@ -226,7 +254,7 @@ if [[ "$mode" == prepare ]] || { [[ "$mode" == publish ]] && { ! $release_exists
         gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$stage/draft-assets"
         cmp "$destination/$asset" "$stage/draft-assets/$asset"
     done
-    gh release edit "$tag" --repo "$repo" --draft=false --prerelease --latest=false
+    gh release edit "$tag" --repo "$repo" --draft=false "--prerelease=$prerelease" "--latest=$latest"
 fi
 
 # Query the actual status after publication or a GitHub UI edit.
@@ -234,7 +262,8 @@ release=$(gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease,body
 [[ "$(jq -r .isDraft <<< "$release")" == false ]] || die "The release is still a draft."
 channel=stable
 if [[ "$(jq -r .isPrerelease <<< "$release")" == true ]]; then channel=beta; fi
-[[ "$mode" != publish || "$channel" == beta || $has_entry == true ]] || die "A new release must be a GitHub pre-release."
+[[ "$mode" != publish || "$channel" == "$requested_channel" || $has_entry == true ]] ||
+    die "The GitHub release channel does not match the requested channel."
 mkdir "$stage/public"
 for asset in "${asset_names[@]}"; do
     https --retry 4 --retry-all-errors "$prefix/$asset" -o "$stage/public/$asset"

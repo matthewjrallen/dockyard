@@ -8,7 +8,8 @@ expect_failure() {
     fi
 }
 scripts/release.sh 1.0.0 --dry-run >/dev/null
-scripts/release.sh 1.4.2 --build 42 --dry-run >/dev/null
+scripts/release.sh 1.4.2 --build 42 --dry-run | grep -q 'signed beta appcast'
+scripts/release.sh 1.4.2 --build 42 --stable --dry-run | grep -q 'signed stable appcast'
 expect_failure 1.1
 expect_failure v1.1.0
 expect_failure 1.1.0-beta --dry-run
@@ -16,6 +17,8 @@ expect_failure 01.1.0 --dry-run
 expect_failure 1.1.0 --dry-run
 expect_failure 1.1.0 --build 0 --dry-run
 expect_failure 1.1.0 --build 7 --dry-run --publish
+expect_failure 1.1.0 --stable --promote
+expect_failure 1.1.0 --stable --sync
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cat > "$stage/appcast.xml" <<'XML'
